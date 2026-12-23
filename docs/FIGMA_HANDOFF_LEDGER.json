@@ -1,0 +1,52 @@
+{
+  "project": "STAR5000",
+  "subtitle": "3D Steel Frame Analysis & SNI 1729:2020 Design Studio",
+  "figmaFileKey": "gPOIjQSOwFPNVOMgddBrS2",
+  "figmaUrl": "https://www.figma.com/design/gPOIjQSOwFPNVOMgddBrS2/JenryApps",
+  "theme": "Single Light Clean Technical Studio (with Dark Midnight Slate contrast anchors & Glassmorphism)",
+  "language": "100% Full English",
+  "techStack": "Tauri v2 + Rust (nalgebra 6-DOF DSM + SNI 1729:2020) + React TS + Tailwind CSS v4 + Three.js (Offline Windows .exe)",
+  "pages": [
+    { "id": "0:1", "name": "🖼️ 00 Cover & PRD" },
+    { "id": "5:2", "name": "🧭 01 User Flow & Sitemap" },
+    { "id": "5:3", "name": "✏️ 02 Wireframes (Lo-Fi)" },
+    { "id": "5:4", "name": "🎨 03 Design System (Atomic)" },
+    { "id": "5:5", "name": "💻 04 Hi-Fi Desktop (1440×900)" },
+    { "id": "5:6", "name": "▶️ 05 Prototype & Handoff" }
+  ],
+  "variableCollections": {
+    "01 Primitives": "VariableCollectionId:5:7 (42 variables)",
+    "02 Semantic (Light)": "VariableCollectionId:5:8 (32 aliases)"
+  },
+  "effectStyles": [
+    "Shadow/Panel",
+    "Shadow/FloatingDock",
+    "Shadow/Modal",
+    "Glass/FloatingPanel",
+    "Shadow/PrimaryCTA",
+    "Shadow/InputInset"
+  ],
+  "sections": {
+    "cover": "6:3402",
+    "prdBoard": "5:813",
+    "sitemap": "5:883",
+    "userFlow": "5:949",
+    "loFiWireframes": "5:1016",
+    "designSystemFoundations": "5:103",
+    "designSystemAtoms": "5:300",
+    "designSystemMoleculesOrganisms": "5:437",
+    "hiFi01ProjectHub": "6:3733",
+    "hiFi02Studio3D": "6:4386",
+    "hiFi03SplitMultiView": "6:4876",
+    "hiFi04SetupModals": "6:5093",
+    "hiFi05AnalysisDeform": "6:5416",
+    "hiFi06SniDesignDcr": "6:6062",
+    "hiFi07EdgeCases": "6:6361",
+    "handoffBoard": "6:6442"
+  },
+  "prototypeStart": {
+    "pageId": "5:5",
+    "nodeId": "6:3733",
+    "name": "STAR5000 Desktop Walkthrough"
+  }
+}

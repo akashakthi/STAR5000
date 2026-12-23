@@ -1,0 +1,22 @@
+# Rust & Tauri build artifacts
+/target/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Frontend dependencies & build output
+node_modules/
+dist/
+
+# Compiled desktop releases (upload via GitHub Releases instead)
+/release/
+
+# Local environment & logs
+.env
+.env.*
+*.log
+
+# Temp, debug symbols & OS metadata
+*.tmp
+*.pdb
+.DS_Store
+Thumbs.db

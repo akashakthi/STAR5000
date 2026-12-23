@@ -1,0 +1,12 @@
+# Normalize line endings across platforms
+* text=auto
+
+# Treat binary assets & executables as binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.exe binary
+*.msi binary

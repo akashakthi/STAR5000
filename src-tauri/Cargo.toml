@@ -1,0 +1,22 @@
+[package]
+name = "star5000"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "STAR5000 — 3D Steel Frame Analysis & SNI 1729:2020 Design Studio"
+
+[lib]
+name = "star5000_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+star5000-core = { path = "../crates/star5000-core" }
+rust_xlsxwriter = "0.84"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
