@@ -7,6 +7,7 @@ use star5000_core::domain::model::{
     SectionShape, SteelMaterial, SteelSection, StructuralModel,
 };
 use star5000_core::domain::preflight::{run_preflight, DiagnosticReport};
+use star5000_core::domain::sni1729::{run_sni_design, DesignOptions, SniDesignReport};
 use star5000_core::domain::solver::{run_analysis, AnalysisResults};
 use star5000_core::io::export_s2k;
 
@@ -134,6 +135,15 @@ pub fn model_preflight(model: StructuralModel) -> DiagnosticReport {
 #[tauri::command]
 pub fn solver_run_analysis(model: StructuralModel) -> Result<AnalysisResults, AppError> {
     Ok(run_analysis(&model)?)
+}
+
+#[tauri::command]
+pub fn design_run_sni1729(
+    model: StructuralModel,
+    analysis: AnalysisResults,
+    options: Option<DesignOptions>,
+) -> SniDesignReport {
+    run_sni_design(&model, &analysis, &options.unwrap_or_default())
 }
 
 #[tauri::command]

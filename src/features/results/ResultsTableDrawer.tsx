@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X } from "lucide-react";
+import { dcrBadgeClass, dcrColor, dcrStatusLabel } from "./DesignDcrPanel";
 import { stressRange } from "./DiagramControls";
 import { useModelStore } from "../../stores/useModelStore";
 import { useResultsStore } from "../../stores/useResultsStore";
@@ -19,12 +20,21 @@ export function ResultsTableDrawer() {
   const selectedMemberId = useModelStore((s) => s.selectedMemberId);
   const selectMember = useModelStore((s) => s.selectMember);
   const analysis = useResultsStore((s) => s.analysis);
+  const design = useResultsStore((s) => s.design);
+  const navMode = useUiStore((s) => s.navMode);
   const unitSystem = useUiStore((s) => s.unitSystem);
   const setTableDrawerOpen = useUiStore((s) => s.setTableDrawerOpen);
   const activeComboIndex = useViewportStore((s) => s.activeComboIndex);
 
-  const [tab, setTab] = useState<"forces" | "stress" | "reactions">("forces");
+  const [tab, setTab] = useState<"forces" | "stress" | "design" | "reactions">(
+    () => (navMode === "design" ? "design" : "forces"),
+  );
+  const [roleFilter, setRoleFilter] = useState<"all" | "beams" | "columns">("all");
   const [useEnvelope, setUseEnvelope] = useState(false);
+
+  useEffect(() => {
+    if (navMode === "design") setTab("design");
+  }, [navMode]);
 
   const combo = analysis?.combos[activeComboIndex] ?? null;
 
@@ -36,6 +46,7 @@ export function ResultsTableDrawer() {
           {[
             { id: "forces" as const, label: "Frame Forces" },
             { id: "stress" as const, label: "Normal Stresses" },
+            { id: "design" as const, label: "Steel Design (DCR)" },
             { id: "reactions" as const, label: "Reactions & Equilibrium" },
           ].map((t) => (
             <button
@@ -67,6 +78,28 @@ export function ResultsTableDrawer() {
           )}
 
           {tab === "stress" && <span className="ml-3 text-xs text-slate-600">{combo?.combo_name} · {stressUnitLabel(unitSystem)} · + tension / − compression</span>}
+
+          {tab === "design" && design && (
+            <div className="ml-2 flex items-center gap-1">
+              {(["all", "beams", "columns"] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setRoleFilter(f)}
+                  className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold capitalize cursor-pointer ${
+                    roleFilter === f
+                      ? "border-blue-400 bg-blue-50 text-blue-700"
+                      : "border-slate-300 bg-white text-slate-600"
+                  }`}
+                >
+                  {f}
+                </button>
+              ))}
+              <span className="ml-2 font-mono text-[10px] text-slate-500">
+                SNI 1729:2020 · Max DCR {design.max_dcr.toFixed(3)} ({design.safe_count}/{design.members.length} SAFE)
+              </span>
+            </div>
+          )}
         </div>
 
         <button
@@ -146,6 +179,66 @@ export function ResultsTableDrawer() {
                   <td key={i} className="px-3 py-1">{v}</td>)}
               </tr>;
             })}</tbody>
+          </table>
+        ) : tab === "design" && design ? (
+          <table className="w-full text-left font-mono text-[11px] tabular-nums">
+            <thead className="sticky top-0 bg-slate-100 text-[10px] uppercase text-slate-500">
+              <tr>
+                <th className="px-3 py-1.5">Member</th>
+                <th className="px-3 py-1.5">Role</th>
+                <th className="px-3 py-1.5">Section</th>
+                <th className="px-3 py-1.5">Gov. Combo</th>
+                <th className="px-3 py-1.5 text-right">Mu / φMn</th>
+                <th className="px-3 py-1.5 text-right">Vu / φVn</th>
+                <th className="px-3 py-1.5 text-right">Pu / φPn</th>
+                <th className="px-3 py-1.5 text-right">H1-1</th>
+                <th className="px-3 py-1.5 text-right">Gov. DCR</th>
+                <th className="px-3 py-1.5 text-center">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {design.members
+                .filter((m) =>
+                  roleFilter === "all"
+                    ? true
+                    : roleFilter === "columns"
+                      ? m.role === "column"
+                      : m.role !== "column",
+                )
+                .map((m) => {
+                  const active = m.member_id === selectedMemberId;
+                  return (
+                    <tr
+                      key={m.member_id}
+                      onClick={() => selectMember(m.member_id)}
+                      className={`cursor-pointer ${active ? "bg-blue-50 text-blue-900" : "hover:bg-slate-50"}`}
+                    >
+                      <td className="px-3 py-1 font-semibold">{m.member_id}</td>
+                      <td className="px-3 py-1 font-sans text-slate-500">{m.role.replace("_", " ")}</td>
+                      <td className="px-3 py-1 text-slate-600">{m.section_name}</td>
+                      <td className="px-3 py-1 text-slate-600">{m.governing_combo}</td>
+                      <td className="px-3 py-1 text-right" title={`${formatMoment(m.demand_mux_nm, unitSystem)} / ${formatMoment(m.phi_mnx_nm, unitSystem)}`}>
+                        {m.dcr_flexure.toFixed(3)}
+                      </td>
+                      <td className="px-3 py-1 text-right" title={`${formatForce(m.demand_vu_n, unitSystem)} / ${formatForce(m.phi_vn_n, unitSystem)}`}>
+                        {m.dcr_shear.toFixed(3)}
+                      </td>
+                      <td className="px-3 py-1 text-right" title={`${formatForce(m.demand_pu_n, unitSystem)} / ${formatForce(m.phi_pn_n, unitSystem)}`}>
+                        {m.dcr_axial.toFixed(3)}
+                      </td>
+                      <td className="px-3 py-1 text-right">{m.dcr_interaction.toFixed(3)}</td>
+                      <td className="px-3 py-1 text-right font-bold" style={{ color: dcrColor(m.governing_dcr) }}>
+                        {m.governing_dcr.toFixed(3)}
+                      </td>
+                      <td className="px-3 py-1 text-center">
+                        <span className={`inline-block rounded border px-1.5 py-[1px] text-[9px] font-bold ${dcrBadgeClass(m.status)}`}>
+                          {dcrStatusLabel(m.status)}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
           </table>
         ) : combo ? (
           <table className="w-full text-left font-mono text-[11px] tabular-nums">

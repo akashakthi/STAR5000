@@ -6,6 +6,7 @@ import { useResultsStore } from "../stores/useResultsStore";
 import { useUiStore } from "../stores/useUiStore";
 import { useViewportStore } from "../stores/useViewportStore";
 import type { CameraPreset, MemberRole } from "../types/structural";
+import { dcrColor } from "../features/results/DesignDcrPanel";
 import { peakRatio, ratioColor } from "../utils/frameStress";
 import { formatForceValue, formatMomentValue, formatStressValueMpa } from "../utils/units";
 import { AxisGizmo } from "./AxisGizmo";
@@ -106,6 +107,7 @@ export function Viewport3D() {
   const clearSelection = useModelStore((s) => s.clearSelection);
 
   const analysis = useResultsStore((s) => s.analysis);
+  const design = useResultsStore((s) => s.design);
 
 
   const cameraPreset = useViewportStore((s) => s.cameraPreset);
@@ -171,6 +173,7 @@ export function Viewport3D() {
 
   const activeCombo = analysis?.combos[activeComboIndex] ?? null;
   const ratioCombo = activeDiagram === "ratio" ? activeCombo : null;
+  const dcrReport = activeDiagram === "dcr" ? design : null;
 
   // Initialize Three.js WebGL2 engine once.
   useEffect(() => {
@@ -465,6 +468,7 @@ export function Viewport3D() {
     const sectionMap = new Map(model.sections.map((s) => [s.id, s]));
 
     const resultById = new Map(ratioCombo?.members.map(m => [m.member_id, m]));
+    const dcrById = new Map(dcrReport?.members.map(m => [m.member_id, m]));
     const fy = new Map(model.materials.map(m => [m.id, m.fy_pa]));
     // Ground CAD grid at Z = 0
     const gridMax = Math.max(bounds.size.x, bounds.size.y, 12) + 8;
@@ -504,8 +508,24 @@ export function Viewport3D() {
       const { e1, e2, e3, length } = computeLocalAxes(pA, pB, member.beta_rad);
       const isSelected = member.id === selectedMemberId;
       const ratio = ratioCombo ? peakRatio(resultById.get(member.id), fy.get(member.material_id)) : null;
-      const hexColor = ratioCombo ? ratioColor(ratio) : isSelected ? 0x0ea5e9 : ROLE_COLOR[member.role];
-      const label = member.id + " · " + sec.name + (ratioCombo ? " · |S11| / Fy " + (ratio?.toFixed(3) ?? "N/A") : "");
+      const dcrCheck = dcrById.get(member.id);
+      const isColorOverlay = Boolean(ratioCombo || dcrCheck);
+      const hexColor = dcrCheck
+        ? dcrColor(dcrCheck.governing_dcr)
+        : ratioCombo
+          ? ratioColor(ratio)
+          : isSelected
+            ? 0x0ea5e9
+            : ROLE_COLOR[member.role];
+      const label =
+        member.id +
+        " · " +
+        sec.name +
+        (dcrCheck
+          ? ` · DCR ${dcrCheck.governing_dcr.toFixed(3)} (${dcrCheck.status})`
+          : ratioCombo
+            ? " · |S11| / Fy " + (ratio?.toFixed(3) ?? "N/A")
+            : "");
 
       if (showExtruded) {
         const geom = buildExtrudedMemberGeometry(sec.shape, length);
@@ -515,11 +535,11 @@ export function Viewport3D() {
           metalness: 0.25,
           transparent: showDeformed,
           opacity: showDeformed ? 0.26 : 1.0,
-          emissive: isSelected && !ratioCombo ? new THREE.Color(0x0284c7) : new THREE.Color(hexColor),
-          emissiveIntensity: ratioCombo ? 0.22 : isSelected ? 0.35 : 0,
+          emissive: isSelected && !isColorOverlay ? new THREE.Color(0x0284c7) : new THREE.Color(hexColor),
+          emissiveIntensity: isColorOverlay ? 0.22 : isSelected ? 0.35 : 0,
         });
         const mesh = new THREE.Mesh(geom, mat);
-        if (!ratioCombo && !isSelected && performance.now() - reveal.current.start < 480) {
+        if (!isColorOverlay && !isSelected && performance.now() - reveal.current.start < 480) {
           const fraction = (Math.max(ja.z, jb.z) - bounds.center.z) / Math.max(bounds.size.z, 1) + 0.5;
           reveal.current.items.push({ material: mat, delay: fraction * 220 });
         }
@@ -667,7 +687,7 @@ export function Viewport3D() {
       }
 
     }
-  }, [model, selectedMemberId, selectedJointId, showExtruded, showSupports, showLoads, showLabels, showDeformed, geometryKey, ratioCombo]);
+  }, [model, selectedMemberId, selectedJointId, showExtruded, showSupports, showLoads, showLabels, showDeformed, geometryKey, ratioCombo, dcrReport]);
 
   // Rebuild Deformed Shape curves whenever combo/scale/flag changes.
   useEffect(() => {
@@ -716,7 +736,7 @@ export function Viewport3D() {
 
     releaseGraphics(diagramGroup);
 
-    if (activeDiagram === "none" || activeDiagram === "ratio" || !model || !activeCombo) return;
+    if (activeDiagram === "none" || activeDiagram === "ratio" || activeDiagram === "dcr" || !model || !activeCombo) return;
 
     const bounds = getBounds(model.joints);
     const jointMap = new Map(model.joints.map((j) => [j.id, j]));

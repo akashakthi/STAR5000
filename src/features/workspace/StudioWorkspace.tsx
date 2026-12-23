@@ -20,6 +20,7 @@ import {
   Play,
   Redo2,
   Save,
+  ShieldCheck,
   ChartSpline,
   ListPlus,
   Table2,
@@ -37,6 +38,7 @@ import {
 } from "../../components/UiPrimitives";
 import { Viewport3D } from "../../engine3d/Viewport3D";
 import { CombinationsModal } from "../modals/CombinationsModal";
+import { DesignSummaryPanel, MemberDcrCard, dcrColor } from "../results/DesignDcrPanel";
 import { DiagramControls, StressSummary } from "../results/DiagramControls";
 import { GridModal } from "../modals/GridModal";
 import { LoadsModal } from "../modals/LoadsModal";
@@ -87,6 +89,7 @@ export function StudioWorkspace() {
   const redo = useModelStore((s) => s.redo);
 
   const analysis = useResultsStore((s) => s.analysis);
+  const design = useResultsStore((s) => s.design);
   const isSolving = useResultsStore((s) => s.isSolving);
   const error = useResultsStore((s) => s.error);
   const dismissError = useResultsStore((s) => s.dismissError);
@@ -136,15 +139,18 @@ export function StudioWorkspace() {
     ? model?.materials.find((m) => m.id === selectedMember.material_id) ?? null
     : null;
   const memberResult = activeCombo?.members.find((m) => m.member_id === selectedMemberId);
+  const memberDesign = design?.members.find((m) => m.member_id === selectedMemberId) ?? null;
   const selectedJoint = model?.joints.find((j) => j.id === selectedJointId) ?? null;
 
-  const showResults = async (mode: "results" | "analysis", rerun = false) => {
+  const showResults = async (mode: "results" | "analysis" | "design", rerun = false) => {
     if ((rerun || !analysis) && !(await runFullAnalysis())) return;
     setNavMode(mode);
     setSplitView(false);
     useViewportStore.setState({
-      showDeformed: mode === "analysis", activeDiagram: mode === "results" ? "m3" : "none",
-      rightPanelOpen: true, showLoads: false,
+      showDeformed: mode === "analysis",
+      activeDiagram: mode === "results" ? "m3" : mode === "design" ? "dcr" : "none",
+      rightPanelOpen: true,
+      showLoads: false,
     });
   };
   const handleRun = () => showResults("analysis", true);
@@ -262,14 +268,15 @@ export function StudioWorkspace() {
           </div>
         </div>
 
-        {/* 5-Step Guided Workflow Stepper (Matches Figma Hi-Fi 02) */}
+        {/* 6-Step Guided Workflow Stepper */}
         <div className="hidden min-[1250px]:flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-100/90 p-1 shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)]">
           {[
             { id: "grid", step: "1", label: "Grid", active: activeModal === "grid", onClick: () => openModal("grid") },
             { id: "sections", step: "2", label: "Sections", active: activeModal === "section", onClick: () => openModal("section") },
             { id: "loads", step: "3", label: "Loads", active: activeModal === "loads", onClick: () => openModal("loads") },
             { id: "analyze", step: "4", label: "Analyze", active: navMode === "analysis" && activeModal === "none", onClick: () => void showResults("analysis") },
-            { id: "results", step: "5", label: "Show Forces/Stresses", active: navMode === "results" && activeModal === "none", onClick: () => void showResults("results") },
+            { id: "results", step: "5", label: "Forces/Stresses", active: navMode === "results" && activeModal === "none", onClick: () => void showResults("results") },
+            { id: "design", step: "6", label: "Design (DCR)", active: navMode === "design" && activeModal === "none", onClick: () => void showResults("design") },
           ].map((item) => (
             <button
               key={item.id}
@@ -389,6 +396,9 @@ export function StudioWorkspace() {
             </RailButton>
             <RailButton active={navMode === "results"} title="Show Forces/Stresses" onClick={() => void showResults("results")}>
               <ChartSpline className="h-4 w-4" />
+            </RailButton>
+            <RailButton active={navMode === "design"} title="SNI 1729 Steel Design & DCR" onClick={() => void showResults("design")}>
+              <ShieldCheck className="h-4 w-4" />
             </RailButton>
             <RailButton active={activeModal === "combinations"} title="Edit Load Combinations" onClick={() => openModal("combinations")}>
               <ListPlus className="h-4 w-4" />
@@ -657,6 +667,24 @@ export function StudioWorkspace() {
                       ({formatLength(selectedJoint.x, unitSystem)}, {formatLength(selectedJoint.y, unitSystem)}, {formatLength(selectedJoint.z, unitSystem)})
                     </div>
                   </div>
+                ) : navMode === "design" && design ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <div className="text-[10px] uppercase tracking-widest text-blue-200">SNI 1729:2020 Design</div>
+                      <div className="font-mono text-[18px] font-bold">
+                        Max DCR {design.max_dcr.toFixed(3)}
+                      </div>
+                      <div className="text-[11px] text-slate-300">
+                        {design.safe_count}/{design.members.length} Safe · Crit {design.critical_member_id}
+                      </div>
+                    </div>
+                    <span
+                      className="rounded-lg px-2 py-1 font-mono text-[10px] font-bold text-white"
+                      style={{ background: dcrColor(design.max_dcr) }}
+                    >
+                      {design.fail_count === 0 ? "PASS" : "FAIL"}
+                    </span>
+                  </div>
                 ) : activeCombo ? (
                   <div className="space-y-1">
                     <div className="text-[10px] uppercase tracking-widest text-blue-200">Active combination</div>
@@ -697,7 +725,8 @@ export function StudioWorkspace() {
                   </span>
                 </label>
                 )}
-                {analysis && !splitView && <DiagramControls />}
+                {analysis && !splitView && navMode !== "design" && <DiagramControls />}
+                {design && !splitView && navMode === "design" && <DesignSummaryPanel />}
                 {selectedMember && selectedMemberSec && selectedMemberMat ? (
                   <>
                     <div className="space-y-2">
@@ -733,6 +762,7 @@ export function StudioWorkspace() {
                       <div className="flex justify-between"><span className="text-slate-500">Inertia Ix</span><span>{formatInertia(selectedMemberSec.props.ix, unitSystem)}</span></div>
                     </div>
 
+                    {memberDesign && <MemberDcrCard check={memberDesign} />}
                     {memberResult && <StressSummary result={memberResult} fyPa={selectedMemberMat.fy_pa} />}
                     <Button variant="secondary" className="w-full" onClick={() => openModal("loads")}>Edit Frame Loads</Button>
                   </>
@@ -905,11 +935,18 @@ export function StudioWorkspace() {
                 <Activity className="h-3.5 w-3.5" />
               </DockToggle>
               <DockToggle
-                active={activeDiagram !== "none"}
+                active={activeDiagram !== "none" && activeDiagram !== "dcr"}
                 label="Forces/Stresses"
                 onClick={() => void showResults("results")}
               >
                 <Eye className="h-3.5 w-3.5" />
+              </DockToggle>
+              <DockToggle
+                active={activeDiagram === "dcr" || navMode === "design"}
+                label="Design DCR"
+                onClick={() => void showResults("design")}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
               </DockToggle>
               <DockToggle
                 active={tableDrawerOpen}
@@ -946,6 +983,14 @@ export function StudioWorkspace() {
               <span className="text-emerald-700 font-semibold">
                 Solved {analysis.solve_time_ms.toFixed(2)} ms · Eq {activeCombo?.equilibrium.passed ? "PASS" : "CHECK"}
               </span>
+              {design && (
+                <>
+                  <span className="text-slate-300">|</span>
+                  <span className="font-semibold" style={{ color: dcrColor(design.max_dcr) }}>
+                    SNI DCR {design.max_dcr.toFixed(3)} ({design.fail_count === 0 ? "PASS" : `${design.fail_count} FAIL`})
+                  </span>
+                </>
+              )}
             </>
           )}
         </div>

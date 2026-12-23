@@ -2,9 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   AnalysisResults,
+  DesignOptions,
   DiagnosticReport,
   SectionProperties,
   SectionShape,
+  SniDesignReport,
   SteelMaterial,
   SteelSection,
   StructuralModel,
@@ -75,6 +77,19 @@ export const tauriClient = {
   async runAnalysis(model: StructuralModel): Promise<AnalysisResults> {
     assertTauri();
     return invoke<AnalysisResults>("solver_run_analysis", { model });
+  },
+
+  async runSniDesign(
+    model: StructuralModel,
+    analysis: AnalysisResults,
+    options?: DesignOptions,
+  ): Promise<SniDesignReport> {
+    assertTauri();
+    return invoke<SniDesignReport>("design_run_sni1729", {
+      model,
+      analysis,
+      options: options ?? null,
+    });
   },
 
   async exportS2kDialog(model: StructuralModel): Promise<SaveResult | null> {

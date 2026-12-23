@@ -3,7 +3,7 @@ import type { UnitSystem } from "../types/structural";
 import { isUnitSystem } from "../utils/units";
 
 export type ScreenRoute = "hub" | "studio";
-export type NavMode = "model" | "analysis" | "results";
+export type NavMode = "model" | "analysis" | "results" | "design";
 export type ActiveModal = "none" | "grid" | "material" | "section" | "loads" | "combinations";
 
 const UNIT_STORAGE_KEY = "star5000.unitSystem";
