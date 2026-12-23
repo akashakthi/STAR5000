@@ -1,9 +1,32 @@
 import { create } from "zustand";
 import type { UnitSystem } from "../types/structural";
+import { isUnitSystem } from "../utils/units";
 
 export type ScreenRoute = "hub" | "studio";
 export type NavMode = "model" | "analysis" | "results";
 export type ActiveModal = "none" | "grid" | "material" | "section" | "loads" | "combinations";
+
+const UNIT_STORAGE_KEY = "star5000.unitSystem";
+
+function loadInitialUnitSystem(): UnitSystem {
+  try {
+    const saved = typeof window !== "undefined" ? window.localStorage.getItem(UNIT_STORAGE_KEY) : null;
+    if (isUnitSystem(saved)) return saved;
+  } catch {
+    // Ignore storage access restrictions
+  }
+  return "kn_m";
+}
+
+function saveUnitSystem(unit: UnitSystem): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(UNIT_STORAGE_KEY, unit);
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
 
 interface ToastMessage {
   id: number;
@@ -27,7 +50,7 @@ interface UiState {
   closeModal: () => void;
   toggleTableDrawer: () => void;
   setTableDrawerOpen: (v: boolean) => void;
-  toggleUnitSystem: () => void;
+  setUnitSystem: (unit: UnitSystem) => void;
   showToast: (text: string, tone?: ToastMessage["tone"]) => void;
   clearToast: () => void;
 }
@@ -40,7 +63,7 @@ export const useUiStore = create<UiState>((set) => ({
   explorerTab: "model",
   activeModal: "none",
   tableDrawerOpen: false,
-  unitSystem: "kn_m",
+  unitSystem: loadInitialUnitSystem(),
   toast: null,
 
   setScreen: (screen) => set({ screen }),
@@ -50,8 +73,10 @@ export const useUiStore = create<UiState>((set) => ({
   closeModal: () => set({ activeModal: "none" }),
   toggleTableDrawer: () => set((s) => ({ tableDrawerOpen: !s.tableDrawerOpen })),
   setTableDrawerOpen: (tableDrawerOpen) => set({ tableDrawerOpen }),
-  toggleUnitSystem: () =>
-    set((s) => ({ unitSystem: s.unitSystem === "kn_m" ? "n_mm" : "kn_m" })),
+  setUnitSystem: (unitSystem) => {
+    saveUnitSystem(unitSystem);
+    set({ unitSystem });
+  },
   showToast: (text, tone = "info") => {
     const id = toastSeq++;
     set({ toast: { id, text, tone } });

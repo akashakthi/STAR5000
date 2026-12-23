@@ -3,6 +3,7 @@ import { ToggleSwitch } from "../../components/UiPrimitives";
 import { useViewportStore, type DiagramType } from "../../stores/useViewportStore";
 import { useUiStore } from "../../stores/useUiStore";
 import type { MemberResult } from "../../types/structural";
+import { formatLength, formatStressValueMpa, stressUnitLabel } from "../../utils/units";
 
 export function stressRange({ stations }: MemberResult) {
   const valid = stations.filter((s) => s.s11_min_mpa != null && s.s11_max_mpa != null);
@@ -13,15 +14,16 @@ export function stressRange({ stations }: MemberResult) {
 }
 
 export function StressSummary({ result, fyPa }: { result: MemberResult; fyPa: number }) {
+  const unitSystem = useUiStore((s) => s.unitSystem);
   const r = peakRatio(result, fyPa);
   const { min, max, axialMin, axialMax } = stressRange(result);
   return <div className="rounded-xl bg-blue-50 p-3 space-y-1 text-[11px] text-blue-950">
-    <strong>Normal stress · MPa</strong>
+    <strong>Normal stress · {stressUnitLabel(unitSystem)}</strong>
     <p className="flex items-center gap-1"><span className="size-2.5 rounded-full" style={{background:ratioColor(r)}}/>Peak |S11| / Fy · {r?.toFixed(3) ?? "N/A"}</p>
-    <p>Axial {axialMin.toFixed(2)} to {axialMax.toFixed(2)}</p>
+    <p>Axial {formatStressValueMpa(axialMin, unitSystem)} to {formatStressValueMpa(axialMax, unitSystem)}</p>
     {min && max ? <>
-      <p>S11 min {min.s11_min_mpa?.toFixed(2)} at {min.x_m.toFixed(2)} m</p>
-      <p>S11 max {max.s11_max_mpa?.toFixed(2)} at {max.x_m.toFixed(2)} m</p>
+      <p>S11 min {min.s11_min_mpa != null ? formatStressValueMpa(min.s11_min_mpa, unitSystem) : "N/A"} at {formatLength(min.x_m, unitSystem)}</p>
+      <p>S11 max {max.s11_max_mpa != null ? formatStressValueMpa(max.s11_max_mpa, unitSystem) : "N/A"} at {formatLength(max.x_m, unitSystem)}</p>
     </> : <p>Combined S11 unavailable for this section.</p>}
   </div>;
 }
@@ -32,6 +34,7 @@ const choices: [DiagramType, string][] = [
 ];
 
 export function DiagramControls() {
+  const unitSystem = useUiStore((s) => s.unitSystem);
   const { activeDiagram, setDiagramScale, diagramScale, toggleFlag, fillDiagram, showPeaks } = useViewportStore();
   const choose = (id: DiagramType) => {
     useViewportStore.setState({ activeDiagram: id, showDeformed: false, animateDeform: false });
@@ -41,7 +44,7 @@ export function DiagramControls() {
     <div className="flex justify-between items-center font-semibold text-slate-800">Show Forces/Stresses
       <button className="text-xs cursor-pointer text-blue-700" onClick={() => choose("none")}>Clear</button>
     </div>
-    {["Forces", "Normal stress · MPa"].map((title, group) => <div key={title}>
+    {["Forces", `Normal stress · ${stressUnitLabel(unitSystem)}`].map((title, group) => <div key={group}>
       <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{title}</div>
       <div className="grid grid-cols-3 gap-1">
         {choices.slice(group ? 6 : 0, group ? 9 : 6).map(([id, label]) =>

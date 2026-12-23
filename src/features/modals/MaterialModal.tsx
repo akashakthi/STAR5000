@@ -6,13 +6,28 @@ import { useModelStore } from "../../stores/useModelStore";
 import { useUiStore } from "../../stores/useUiStore";
 import type { SteelMaterial } from "../../types/structural";
 import { ModalShell } from "./ModalShell";
+import {
+  convertStressPa,
+  convertUnitWeight,
+  formatStressPa,
+  getUnitSpec,
+  stressToSi,
+  stressUnitLabel,
+  unitWeightLabel,
+  unitWeightToSi,
+} from "../../utils/units";
 
 export function MaterialModal() {
   const model = useModelStore((s) => s.model)!;
   const upsertMaterial = useModelStore((s) => s.upsertMaterial);
   const deleteMaterial = useModelStore((s) => s.deleteMaterial);
+  const unitSystem = useUiStore((s) => s.unitSystem);
   const closeModal = useUiStore((s) => s.closeModal);
   const showToast = useUiStore((s) => s.showToast);
+
+  const spec = getUnitSpec(unitSystem);
+  const stressUnit = stressUnitLabel(unitSystem);
+  const weightUnit = unitWeightLabel(unitSystem);
 
   const [presets, setPresets] = useState<SteelMaterial[]>([]);
   const [draft, setDraft] = useState<SteelMaterial>(
@@ -32,7 +47,7 @@ export function MaterialModal() {
     tauriClient.getCatalogPresets().then((p) => setPresets(p.materials)).catch(() => {});
   }, []);
 
-  const gMpa = draft.e_pa / (2 * (1 + draft.nu)) / 1e6;
+  const gPa = draft.e_pa / (2 * (1 + draft.nu));
 
   const handleSave = () => {
     if (!draft.name.trim()) return;
@@ -123,21 +138,24 @@ export function MaterialModal() {
             </label>
             <NumField
               label="Yield Stress Fy"
-              unit="MPa"
-              value={Number((draft.fy_pa / 1e6).toFixed(1))}
-              onChange={(v) => setDraft({ ...draft, fy_pa: Math.max(100, v) * 1e6 })}
+              unit={stressUnit}
+              step="any"
+              value={Number(convertStressPa(draft.fy_pa, unitSystem).toFixed(spec.stressDigits))}
+              onChange={(v) => setDraft({ ...draft, fy_pa: Math.max(1e6, stressToSi(v, unitSystem)) })}
             />
             <NumField
               label="Tensile Stress Fu"
-              unit="MPa"
-              value={Number((draft.fu_pa / 1e6).toFixed(1))}
-              onChange={(v) => setDraft({ ...draft, fu_pa: Math.max(100, v) * 1e6 })}
+              unit={stressUnit}
+              step="any"
+              value={Number(convertStressPa(draft.fu_pa, unitSystem).toFixed(spec.stressDigits))}
+              onChange={(v) => setDraft({ ...draft, fu_pa: Math.max(1e6, stressToSi(v, unitSystem)) })}
             />
             <NumField
               label="Elastic Modulus E"
-              unit="MPa"
-              value={Number((draft.e_pa / 1e6).toFixed(0))}
-              onChange={(v) => setDraft({ ...draft, e_pa: Math.max(1000, v) * 1e6 })}
+              unit={stressUnit}
+              step="any"
+              value={Number(convertStressPa(draft.e_pa, unitSystem).toFixed(spec.stressDigits))}
+              onChange={(v) => setDraft({ ...draft, e_pa: Math.max(1e9, stressToSi(v, unitSystem)) })}
             />
             <NumField
               label="Poisson's Ratio ν"
@@ -148,15 +166,15 @@ export function MaterialModal() {
             />
             <NumField
               label="Unit Weight γ"
-              unit="kN/m³"
-              step={0.1}
-              value={Number((draft.gamma_n_m3 / 1e3).toFixed(2))}
-              onChange={(v) => setDraft({ ...draft, gamma_n_m3: Math.max(0, v) * 1e3 })}
+              unit={weightUnit}
+              step="any"
+              value={Number(convertUnitWeight(draft.gamma_n_m3, unitSystem).toFixed(spec.unitWeightDigits))}
+              onChange={(v) => setDraft({ ...draft, gamma_n_m3: Math.max(0, unitWeightToSi(v, unitSystem)) })}
             />
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5">
               <div className="text-[10px] font-medium text-slate-400">Shear Modulus G (Auto)</div>
               <div className="font-mono text-[13px] font-semibold text-slate-800">
-                {gMpa.toFixed(0)} MPa
+                {formatStressPa(gPa, unitSystem)}
               </div>
             </div>
           </div>
@@ -176,7 +194,7 @@ function NumField({
   label: string;
   unit: string;
   value: number;
-  step?: number;
+  step?: number | "any";
   onChange: (v: number) => void;
 }) {
   return (

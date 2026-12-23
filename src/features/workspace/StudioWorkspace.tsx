@@ -30,6 +30,7 @@ import {
 import { tauriClient } from "../../api/tauriClient";
 import { BrandEmblem } from "../../components/BrandEmblem";
 import { SteelSectionIcon } from "../../components/SteelSectionIcon";
+import { UnitSystemDropdown } from "../../components/UnitSystemDropdown";
 import {
   Button,
   ToggleSwitch,
@@ -49,12 +50,15 @@ import { useUiStore } from "../../stores/useUiStore";
 import { useViewportStore } from "../../stores/useViewportStore";
 import type { CameraPreset } from "../../types/structural";
 import {
-  formatDispMm,
+  formatArea,
+  formatDisp,
   formatForce,
+  formatInertia,
   formatLength,
+  formatLengthValue,
   formatLineLoad,
-  formatStressMpa,
-  unitLabel,
+  formatStressPa,
+  lengthUnitLabel,
 } from "../../utils/units";
 
 const VIEW_PRESETS: { id: CameraPreset; label: string; key: string }[] = [
@@ -98,7 +102,6 @@ export function StudioWorkspace() {
   const setExplorerTab = useUiStore((s) => s.setExplorerTab);
   const openModal = useUiStore((s) => s.openModal);
   const toggleTableDrawer = useUiStore((s) => s.toggleTableDrawer);
-  const toggleUnitSystem = useUiStore((s) => s.toggleUnitSystem);
   const showToast = useUiStore((s) => s.showToast);
 
   const cameraPreset = useViewportStore((s) => s.cameraPreset);
@@ -514,9 +517,9 @@ export function StudioWorkspace() {
                       onEdit={() => openModal("grid")}
                     >
                       <div className="font-mono text-[11px] text-slate-600 space-y-0.5">
-                        <div>X: {model.grid.x.map((g) => g.ordinate_m.toFixed(1)).join(", ")} m</div>
-                        <div>Y: {model.grid.y.map((g) => g.ordinate_m.toFixed(1)).join(", ")} m</div>
-                        <div>Z: {model.grid.z.map((g) => g.ordinate_m.toFixed(1)).join(", ")} m</div>
+                        <div>X: {model.grid.x.map((g) => formatLengthValue(g.ordinate_m, unitSystem)).join(", ")} {lengthUnitLabel(unitSystem)}</div>
+                        <div>Y: {model.grid.y.map((g) => formatLengthValue(g.ordinate_m, unitSystem)).join(", ")} {lengthUnitLabel(unitSystem)}</div>
+                        <div>Z: {model.grid.z.map((g) => formatLengthValue(g.ordinate_m, unitSystem)).join(", ")} {lengthUnitLabel(unitSystem)}</div>
                       </div>
                     </ExplorerSection>
 
@@ -528,7 +531,7 @@ export function StudioWorkspace() {
                       {model.materials.map((m) => (
                         <div key={m.id} className="flex items-center justify-between text-[11px] py-0.5">
                           <span className="font-medium text-slate-800">{m.name}</span>
-                          <span className="font-mono text-slate-500">Fy {formatStressMpa(m.fy_pa)}</span>
+                          <span className="font-mono text-slate-500">Fy {formatStressPa(m.fy_pa, unitSystem)}</span>
                         </div>
                       ))}
                     </ExplorerSection>
@@ -726,8 +729,8 @@ export function StudioWorkspace() {
 
                     <div className="rounded-xl border border-slate-200/80 bg-slate-50/90 p-2.5 space-y-1 font-mono text-[11px]">
                       <div className="flex justify-between"><span className="text-slate-500">Material</span><span>{selectedMemberMat.name}</span></div>
-                      <div className="flex justify-between"><span className="text-slate-500">Area A</span><span>{(selectedMemberSec.props.area * 1e4).toFixed(2)} cm²</span></div>
-                      <div className="flex justify-between"><span className="text-slate-500">Inertia Ix</span><span>{(selectedMemberSec.props.ix * 1e8).toFixed(0)} cm⁴</span></div>
+                      <div className="flex justify-between"><span className="text-slate-500">Area A</span><span>{formatArea(selectedMemberSec.props.area, unitSystem)}</span></div>
+                      <div className="flex justify-between"><span className="text-slate-500">Inertia Ix</span><span>{formatInertia(selectedMemberSec.props.ix, unitSystem)}</span></div>
                     </div>
 
                     {memberResult && <StressSummary result={memberResult} fyPa={selectedMemberMat.fy_pa} />}
@@ -781,7 +784,7 @@ export function StudioWorkspace() {
                           <div className="grid grid-cols-2 gap-x-2 font-mono text-[10px] tabular-nums">
                             <span>ΣFz: {formatForce(activeCombo.equilibrium.applied_force[2], unitSystem)}</span>
                             <span>ΣRz: {formatForce(activeCombo.equilibrium.reaction_force[2], unitSystem)}</span>
-                            <span>δmax: {formatDispMm(activeCombo.max_translation_m)}</span>
+                            <span>δmax: {formatDisp(activeCombo.max_translation_m, unitSystem)}</span>
                             <span>{analysis.solve_time_ms.toFixed(2)} ms</span>
                           </div>
                         </div>
@@ -932,7 +935,7 @@ export function StudioWorkspace() {
       {activeModal === "loads" && <LoadsModal />}
 
       {/* BOTTOM STATUS BAR (28px) */}
-      <footer className="flex h-[28px] shrink-0 items-center justify-between border-t border-slate-200 bg-white px-3 font-mono text-[11px] text-slate-600">
+      <footer className="relative z-40 flex h-[28px] shrink-0 items-center justify-between border-t border-slate-200 bg-white px-3 font-mono text-[11px] text-slate-600">
         <div className="flex items-center gap-3">
           <span className="font-semibold text-slate-800 uppercase">{cameraPreset.replace("_", " ")}</span>
           <span className="text-slate-300">|</span>
@@ -946,14 +949,10 @@ export function StudioWorkspace() {
             </>
           )}
         </div>
-        <button
-          type="button"
-          onClick={toggleUnitSystem}
-          className="rounded px-2 py-0.5 font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
-          title="Switch display units"
-        >
-          GLOBAL · {unitLabel(unitSystem)}
-        </button>
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">GLOBAL</span>
+          <UnitSystemDropdown />
+        </div>
       </footer>
     </div>
   );

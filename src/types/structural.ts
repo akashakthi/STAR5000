@@ -1,4 +1,20 @@
-export type UnitSystem = "kn_m" | "n_mm";
+export type UnitSystem =
+  | "lb_in"
+  | "lb_ft"
+  | "kip_in"
+  | "kip_ft"
+  | "kn_mm"
+  | "kn_m"
+  | "kn_cm"
+  | "n_mm"
+  | "n_m"
+  | "n_cm"
+  | "kgf_mm"
+  | "kgf_m"
+  | "kgf_cm"
+  | "tonf_mm"
+  | "tonf_m"
+  | "tonf_cm";
 
 export type CameraPreset = "iso" | "top" | "side_x" | "side_y" | "front" | "back_x" | "bottom";
 

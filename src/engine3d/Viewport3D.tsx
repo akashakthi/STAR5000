@@ -7,7 +7,7 @@ import { useUiStore } from "../stores/useUiStore";
 import { useViewportStore } from "../stores/useViewportStore";
 import type { CameraPreset, MemberRole } from "../types/structural";
 import { peakRatio, ratioColor } from "../utils/frameStress";
-import { formatForce, formatMoment } from "../utils/units";
+import { formatForceValue, formatMomentValue, formatStressValueMpa } from "../utils/units";
 import { AxisGizmo } from "./AxisGizmo";
 import { buildExtrudedMemberGeometry, computeLocalAxes, memberRotation } from "./extrudeSection";
 
@@ -840,9 +840,11 @@ export function Viewport3D() {
       .sort((a, b) => b.abs - a.abs)
       .slice(0, 5)
       .forEach((pk) => {
-        const txt = activeDiagram.endsWith("_mpa") ? pk.val.toFixed(1) : isMoment
-          ? formatMoment(pk.val, unitSystem, 1).replace(" kN·m", "")
-          : formatForce(pk.val, unitSystem, 1).replace(" kN", "");
+        const txt = activeDiagram.endsWith("_mpa")
+          ? formatStressValueMpa(pk.val, unitSystem)
+          : isMoment
+            ? formatMomentValue(pk.val, unitSystem)
+            : formatForceValue(pk.val, unitSystem);
         const sp = makeLabelSprite(txt, pk.val >= 0 ? "#EFF6FF" : "#FFF7ED", pk.val >= 0 ? "#1D4ED8" : "#C2410C");
         sp.renderOrder = 11;
         sp.position.copy(pk.pos);

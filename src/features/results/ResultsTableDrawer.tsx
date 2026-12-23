@@ -5,7 +5,14 @@ import { useModelStore } from "../../stores/useModelStore";
 import { useResultsStore } from "../../stores/useResultsStore";
 import { useUiStore } from "../../stores/useUiStore";
 import { useViewportStore } from "../../stores/useViewportStore";
-import { formatForce, formatMoment } from "../../utils/units";
+import {
+  formatForce,
+  formatLengthValue,
+  formatMoment,
+  formatStressValueMpa,
+  lengthUnitLabel,
+  stressUnitLabel,
+} from "../../utils/units";
 
 export function ResultsTableDrawer() {
   const model = useModelStore((s) => s.model)!;
@@ -59,7 +66,7 @@ export function ResultsTableDrawer() {
             </button>
           )}
 
-          {tab === "stress" && <span className="ml-3 text-xs text-slate-600">{combo?.combo_name} · MPa · + tension / − compression</span>}
+          {tab === "stress" && <span className="ml-3 text-xs text-slate-600">{combo?.combo_name} · {stressUnitLabel(unitSystem)} · + tension / − compression</span>}
         </div>
 
         <button
@@ -119,16 +126,24 @@ export function ResultsTableDrawer() {
         ) : tab === "stress" && combo ? (
           <table className="w-full text-right font-mono text-[11px] tabular-nums">
             <thead className="sticky top-0 bg-slate-100 text-slate-600">
-              <tr>{["Member", "Axial min", "Axial max", "S11 min", "x min (m)", "S11 max", "x max (m)"].map((h) =>
+              <tr>{["Member", "Axial min", "Axial max", "S11 min", `x min (${lengthUnitLabel(unitSystem)})`, "S11 max", `x max (${lengthUnitLabel(unitSystem)})`].map((h) =>
                 <th key={h} className="px-3 py-1.5">{h}</th>)}</tr>
             </thead>
             <tbody>{combo.members.map((m) => {
               const { min, max, axialMin, axialMax } = stressRange(m);
+              const cells = [
+                formatStressValueMpa(axialMin, unitSystem),
+                formatStressValueMpa(axialMax, unitSystem),
+                min?.s11_min_mpa != null ? formatStressValueMpa(min.s11_min_mpa, unitSystem) : "N/A",
+                min != null ? formatLengthValue(min.x_m, unitSystem) : "N/A",
+                max?.s11_max_mpa != null ? formatStressValueMpa(max.s11_max_mpa, unitSystem) : "N/A",
+                max != null ? formatLengthValue(max.x_m, unitSystem) : "N/A",
+              ];
               return <tr key={m.member_id} onClick={() => selectMember(m.member_id)}
                 className={m.member_id === selectedMemberId ? "bg-blue-50" : "hover:bg-slate-50 cursor-pointer"}>
                 <td className="px-3 py-1 font-semibold">{m.member_id}</td>
-                {[axialMin, axialMax, min?.s11_min_mpa, min?.x_m, max?.s11_max_mpa, max?.x_m].map((v, i) =>
-                  <td key={i} className="px-3 py-1">{v?.toFixed(3) ?? "N/A"}</td>)}
+                {cells.map((v, i) =>
+                  <td key={i} className="px-3 py-1">{v}</td>)}
               </tr>;
             })}</tbody>
           </table>

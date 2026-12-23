@@ -5,14 +5,29 @@ import { useModelStore } from "../../stores/useModelStore";
 import { useUiStore } from "../../stores/useUiStore";
 import type { LoadDirection, MemberDistributedLoad, TrapezoidalStation } from "../../types/structural";
 import { ModalShell } from "./ModalShell";
+import {
+  convertForce,
+  convertLineLoad,
+  forceToSi,
+  forceUnitLabel,
+  formatForceValue,
+  getUnitSpec,
+  lineLoadToSi,
+  lineLoadUnitLabel,
+} from "../../utils/units";
 
 export function LoadsModal() {
   const model = useModelStore((s) => s.model)!;
   const selectedMemberId = useModelStore((s) => s.selectedMemberId);
   const setMemberLoads = useModelStore((s) => s.setMemberLoads);
   const setJointLoads = useModelStore((s) => s.setJointLoads);
+  const unitSystem = useUiStore((s) => s.unitSystem);
   const closeModal = useUiStore((s) => s.closeModal);
   const showToast = useUiStore((s) => s.showToast);
+
+  const spec = getUnitSpec(unitSystem);
+  const lineUnit = lineLoadUnitLabel(unitSystem);
+  const forceUnit = forceUnitLabel(unitSystem);
 
   const [tab, setTab] = useState<"frame" | "joint">("frame");
   const [target, setTarget] = useState<"selected" | "all_x" | "all_y" | "all_beams">(
@@ -21,7 +36,9 @@ export function LoadsModal() {
   const [patternId, setPatternId] = useState(model.load_patterns[0]?.id ?? "DEAD");
   const [direction, setDirection] = useState<LoadDirection>("global_z");
   const [loadMode, setLoadMode] = useState<"uniform" | "trapezoidal">("uniform");
-  const [uniformKnM, setUniformKnM] = useState(-10);
+  const [uniformDisp, setUniformDisp] = useState(() =>
+    Number(convertLineLoad(-10000, unitSystem).toFixed(spec.lineLoadDigits)),
+  );
   const [stations, setStations] = useState<TrapezoidalStation[]>([
     { rel_dist: 0, load_n_m: 0 },
     { rel_dist: 0.25, load_n_m: -12000 },
@@ -34,9 +51,11 @@ export function LoadsModal() {
   const [jointPat, setJointPat] = useState(() =>
     model.load_patterns.find((p) => p.kind === "wind_x")?.id ?? model.load_patterns[0]?.id ?? "WX",
   );
-  const [fxKn, setFxKn] = useState(15);
-  const [fyKn, setFyKn] = useState(0);
-  const [fzKn, setFzKn] = useState(0);
+  const [fxDisp, setFxDisp] = useState(() =>
+    Number(convertForce(15000, unitSystem).toFixed(spec.forceDigits)),
+  );
+  const [fyDisp, setFyDisp] = useState(0);
+  const [fzDisp, setFzDisp] = useState(0);
 
   const resolveTargets = (): string[] => {
     if (target === "selected") return selectedMemberId ? [selectedMemberId] : [];
@@ -58,11 +77,12 @@ export function LoadsModal() {
         : model.member_loads.filter((ml) => !(idSet.has(ml.member_id) && ml.pattern_id === patternId));
 
     if (mode !== "clear") {
+      const uniformSi = lineLoadToSi(uniformDisp, unitSystem);
       const sts: TrapezoidalStation[] =
         loadMode === "uniform"
           ? [
-              { rel_dist: 0, load_n_m: uniformKnM * 1000 },
-              { rel_dist: 1, load_n_m: uniformKnM * 1000 },
+              { rel_dist: 0, load_n_m: uniformSi },
+              { rel_dist: 1, load_n_m: uniformSi },
             ]
           : [...stations].sort((a, b) => a.rel_dist - b.rel_dist);
 
@@ -92,9 +112,9 @@ export function LoadsModal() {
       {
         joint_id: jointId,
         pattern_id: jointPat,
-        fx: fxKn * 1000,
-        fy: fyKn * 1000,
-        fz: fzKn * 1000,
+        fx: forceToSi(fxDisp, unitSystem),
+        fy: forceToSi(fyDisp, unitSystem),
+        fz: forceToSi(fzDisp, unitSystem),
         mx: 0,
         my: 0,
         mz: 0,
@@ -106,15 +126,15 @@ export function LoadsModal() {
   const previewStations =
     loadMode === "uniform"
       ? [
-          { rel_dist: 0, load_n_m: uniformKnM * 1000 },
-          { rel_dist: 1, load_n_m: uniformKnM * 1000 },
+          { rel_dist: 0, load_n_m: lineLoadToSi(uniformDisp, unitSystem) },
+          { rel_dist: 1, load_n_m: lineLoadToSi(uniformDisp, unitSystem) },
         ]
       : stations;
 
   return (
     <ModalShell
       title="Assign Frame & Joint Loads"
-      subtitle="Negative Global Z acts downward (gravity). Values entered in kN / kN·m."
+      subtitle={`Negative Global Z acts downward (gravity). Values entered in ${lineUnit} / ${forceUnit}.`}
       icon={<Flame className="h-4.5 w-4.5" />}
       widthClass="max-w-[780px]"
       onClose={closeModal}
@@ -211,20 +231,20 @@ export function LoadsModal() {
 
               {loadMode === "uniform" ? (
                 <label className="block space-y-1 max-w-[240px]">
-                  <span className="text-[11px] font-medium text-slate-500">Uniform Intensity (kN/m)</span>
+                  <span className="text-[11px] font-medium text-slate-500">Uniform Intensity ({lineUnit})</span>
                   <input
                     type="number"
-                    step="0.5"
+                    step="any"
                     className="input-inset w-full rounded-lg px-3 py-1.5 font-mono text-[13px] tabular-nums"
-                    value={uniformKnM}
-                    onChange={(e) => setUniformKnM(Number(e.target.value) || 0)}
+                    value={uniformDisp}
+                    onChange={(e) => setUniformDisp(Number(e.target.value) || 0)}
                   />
                 </label>
               ) : (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
                   <div className="grid grid-cols-2 text-[10px] font-semibold uppercase text-slate-400 px-1">
                     <span>Rel Dist (0–1)</span>
-                    <span>Load (kN/m)</span>
+                    <span>Load ({lineUnit})</span>
                   </div>
                   {stations.map((st, idx) => (
                     <div key={idx} className="grid grid-cols-2 gap-2">
@@ -243,12 +263,12 @@ export function LoadsModal() {
                       />
                       <input
                         type="number"
-                        step="0.5"
+                        step="any"
                         className="input-inset rounded-md px-2 py-1 font-mono text-[12px]"
-                        value={Number((st.load_n_m / 1000).toFixed(2))}
+                        value={Number(convertLineLoad(st.load_n_m, unitSystem).toFixed(spec.lineLoadDigits))}
                         onChange={(e) => {
                           const next = [...stations];
-                          next[idx] = { ...st, load_n_m: (Number(e.target.value) || 0) * 1000 };
+                          next[idx] = { ...st, load_n_m: lineLoadToSi(Number(e.target.value) || 0, unitSystem) };
                           setStations(next);
                         }}
                       />
@@ -322,25 +342,27 @@ export function LoadsModal() {
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="text-[10px] font-medium text-slate-500">Fx (kN)</span>
+                <span className="text-[10px] font-medium text-slate-500">Fx ({forceUnit})</span>
                 <input
                   type="number"
+                  step="any"
                   className="input-inset w-full rounded-lg px-2 py-1.5 font-mono text-[12px]"
-                  value={fxKn}
-                  onChange={(e) => setFxKn(Number(e.target.value) || 0)}
+                  value={fxDisp}
+                  onChange={(e) => setFxDisp(Number(e.target.value) || 0)}
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[10px] font-medium text-slate-500">Fy (kN)</span>
+                <span className="text-[10px] font-medium text-slate-500">Fy ({forceUnit})</span>
                 <input
                   type="number"
+                  step="any"
                   className="input-inset w-full rounded-lg px-2 py-1.5 font-mono text-[12px]"
-                  value={fyKn}
-                  onChange={(e) => setFyKn(Number(e.target.value) || 0)}
+                  value={fyDisp}
+                  onChange={(e) => setFyDisp(Number(e.target.value) || 0)}
                 />
               </label>
               <Button variant="primary" size="sm" onClick={addJointLoad}>Add Load</Button>
-              <input type="hidden" value={fzKn} onChange={(e) => setFzKn(Number(e.target.value) || 0)} />
+              <input type="hidden" value={fzDisp} onChange={(e) => setFzDisp(Number(e.target.value) || 0)} />
             </div>
 
             <div className="max-h-[240px] overflow-y-auto panel-scroll rounded-xl border border-slate-200">
@@ -349,9 +371,9 @@ export function LoadsModal() {
                   <tr>
                     <th className="px-3 py-2">Joint</th>
                     <th className="px-3 py-2">Pattern</th>
-                    <th className="px-3 py-2">Fx (kN)</th>
-                    <th className="px-3 py-2">Fy (kN)</th>
-                    <th className="px-3 py-2">Fz (kN)</th>
+                    <th className="px-3 py-2">Fx ({forceUnit})</th>
+                    <th className="px-3 py-2">Fy ({forceUnit})</th>
+                    <th className="px-3 py-2">Fz ({forceUnit})</th>
                     <th className="px-3 py-2 text-right">Action</th>
                   </tr>
                 </thead>
@@ -360,9 +382,9 @@ export function LoadsModal() {
                     <tr key={idx} className="hover:bg-slate-50">
                       <td className="px-3 py-1.5 font-semibold">{jl.joint_id}</td>
                       <td className="px-3 py-1.5">{jl.pattern_id}</td>
-                      <td className="px-3 py-1.5 tabular-nums">{(jl.fx / 1000).toFixed(1)}</td>
-                      <td className="px-3 py-1.5 tabular-nums">{(jl.fy / 1000).toFixed(1)}</td>
-                      <td className="px-3 py-1.5 tabular-nums">{(jl.fz / 1000).toFixed(1)}</td>
+                      <td className="px-3 py-1.5 tabular-nums">{formatForceValue(jl.fx, unitSystem)}</td>
+                      <td className="px-3 py-1.5 tabular-nums">{formatForceValue(jl.fy, unitSystem)}</td>
+                      <td className="px-3 py-1.5 tabular-nums">{formatForceValue(jl.fz, unitSystem)}</td>
                       <td className="px-3 py-1.5 text-right">
                         <button
                           type="button"

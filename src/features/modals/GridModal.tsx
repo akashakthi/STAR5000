@@ -6,11 +6,12 @@ import { useModelStore } from "../../stores/useModelStore";
 import { useResultsStore } from "../../stores/useResultsStore";
 import { useUiStore } from "../../stores/useUiStore";
 import { ModalShell } from "./ModalShell";
+import { convertLength, getUnitSpec, lengthToSi, lengthUnitLabel } from "../../utils/units";
 
-function toSpacings(ords: number[]): number[] {
+function toSpacings(ords: number[], convert: (m: number) => number, digits: number): number[] {
   const out: number[] = [];
   for (let i = 1; i < ords.length; i++) {
-    out.push(Number((ords[i] - ords[i - 1]).toFixed(2)));
+    out.push(Number(convert(ords[i] - ords[i - 1]).toFixed(digits)));
   }
   return out;
 }
@@ -19,21 +20,26 @@ export function GridModal() {
   const model = useModelStore((s) => s.model)!;
   const replaceModelFromGrid = useModelStore((s) => s.replaceModelFromGrid);
   const clearResults = useResultsStore((s) => s.clearResults);
+  const unitSystem = useUiStore((s) => s.unitSystem);
   const closeModal = useUiStore((s) => s.closeModal);
   const showToast = useUiStore((s) => s.showToast);
 
+  const spec = getUnitSpec(unitSystem);
+  const lenUnit = lengthUnitLabel(unitSystem);
+  const minSpacing = Math.max(0.01, Number(convertLength(0.5, unitSystem).toFixed(spec.lengthDigits)));
+
   const [xSpacings, setXSpacings] = useState<number[]>(() =>
     Math.max(0, model.grid.x.length - 1) > 0
-      ? toSpacings(model.grid.x.map((g) => g.ordinate_m))
-      : [6],
+      ? toSpacings(model.grid.x.map((g) => g.ordinate_m), (m) => convertLength(m, unitSystem), spec.lengthDigits)
+      : [Number(convertLength(6, unitSystem).toFixed(spec.lengthDigits))],
   );
   const [ySpacings, setYSpacings] = useState<number[]>(() =>
-    toSpacings(model.grid.y.map((g) => g.ordinate_m)),
+    toSpacings(model.grid.y.map((g) => g.ordinate_m), (m) => convertLength(m, unitSystem), spec.lengthDigits),
   );
   const [zHeights, setZHeights] = useState<number[]>(() =>
     Math.max(0, model.grid.z.length - 1) > 0
-      ? toSpacings(model.grid.z.map((g) => g.ordinate_m))
-      : [4],
+      ? toSpacings(model.grid.z.map((g) => g.ordinate_m), (m) => convertLength(m, unitSystem), spec.lengthDigits)
+      : [Number(convertLength(4, unitSystem).toFixed(spec.lengthDigits))],
   );
   const [fixedBase, setFixedBase] = useState(() => {
     const first = model.joints[0]?.restraint;
@@ -63,9 +69,9 @@ export function GridModal() {
     try {
       const next = await tauriClient.rebuildFromGrid({
         name: model.name,
-        xSpacings,
-        ySpacings,
-        zHeights,
+        xSpacings: xSpacings.map((v) => lengthToSi(v, unitSystem)),
+        ySpacings: ySpacings.map((v) => lengthToSi(v, unitSystem)),
+        zHeights: zHeights.map((v) => lengthToSi(v, unitSystem)),
         material: mat,
         columnSection: colSec,
         beamSection: beamSec,
@@ -122,27 +128,30 @@ export function GridModal() {
       <div className="grid grid-cols-1 md:grid-cols-[1.3fr_0.9fr] gap-5">
         <div className="space-y-4">
           <AxisEditor
-            title="X Bays (Length, m)"
+            title={`X Bays (Length, ${lenUnit})`}
             prefix="Bay"
             values={xSpacings}
             minCount={1}
-            defaultVal={6.0}
+            minVal={minSpacing}
+            defaultVal={Number(convertLength(6.0, unitSystem).toFixed(spec.lengthDigits))}
             onChange={setXSpacings}
           />
           <AxisEditor
-            title="Y Bays (Width, m) — 0 for 2D Frame"
+            title={`Y Bays (Width, ${lenUnit}) — 0 for 2D Frame`}
             prefix="Bay"
             values={ySpacings}
             minCount={0}
-            defaultVal={5.0}
+            minVal={minSpacing}
+            defaultVal={Number(convertLength(5.0, unitSystem).toFixed(spec.lengthDigits))}
             onChange={setYSpacings}
           />
           <AxisEditor
-            title="Z Stories (Height, m)"
+            title={`Z Stories (Height, ${lenUnit})`}
             prefix="Story"
             values={zHeights}
             minCount={1}
-            defaultVal={4.0}
+            minVal={minSpacing}
+            defaultVal={Number(convertLength(4.0, unitSystem).toFixed(spec.lengthDigits))}
             onChange={setZHeights}
           />
 
@@ -276,9 +285,9 @@ export function GridModal() {
             </svg>
           </div>
           <div className="rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[11px] text-slate-600 grid grid-cols-3 gap-1 text-center">
-            <div><div className="text-[9px] text-slate-400">TOTAL X</div><b>{totalX.toFixed(1)}m</b></div>
-            <div><div className="text-[9px] text-slate-400">TOTAL Y</div><b>{totalY.toFixed(1)}m</b></div>
-            <div><div className="text-[9px] text-slate-400">HEIGHT Z</div><b>{totalZ.toFixed(1)}m</b></div>
+            <div><div className="text-[9px] text-slate-400">TOTAL X</div><b>{totalX.toFixed(spec.lengthDigits)} {lenUnit}</b></div>
+            <div><div className="text-[9px] text-slate-400">TOTAL Y</div><b>{totalY.toFixed(spec.lengthDigits)} {lenUnit}</b></div>
+            <div><div className="text-[9px] text-slate-400">HEIGHT Z</div><b>{totalZ.toFixed(spec.lengthDigits)} {lenUnit}</b></div>
           </div>
         </div>
       </div>
@@ -291,6 +300,7 @@ function AxisEditor({
   prefix,
   values,
   minCount,
+  minVal,
   defaultVal,
   onChange,
 }: {
@@ -298,6 +308,7 @@ function AxisEditor({
   prefix: string;
   values: number[];
   minCount: number;
+  minVal: number;
   defaultVal: number;
   onChange: (next: number[]) => void;
 }) {
@@ -334,13 +345,13 @@ function AxisEditor({
               <span className="text-[10px] font-medium text-slate-500">{prefix} {i + 1}</span>
               <input
                 type="number"
-                step="0.1"
-                min="0.5"
+                step="any"
+                min={minVal}
                 className="input-inset rounded-md px-2 py-1 font-mono text-[12px] tabular-nums"
                 value={v}
                 onChange={(e) => {
                   const next = [...values];
-                  next[i] = Math.max(0.5, Number(e.target.value) || 0.5);
+                  next[i] = Math.max(minVal, Number(e.target.value) || minVal);
                   onChange(next);
                 }}
               />
