@@ -4,6 +4,7 @@ import type {
   AnalysisResults,
   AppError,
   DiagnosticReport,
+  SniDesignReport,
 } from "../types/structural";
 import { useModelStore } from "./useModelStore";
 import { useUiStore } from "./useUiStore";
@@ -12,6 +13,7 @@ import { useViewportStore } from "./useViewportStore";
 interface ResultsState {
   preflight: DiagnosticReport | null;
   analysis: AnalysisResults | null;
+  design: SniDesignReport | null;
   analyzedRevision: number | null;
   isSolving: boolean;
   error: AppError | null;
@@ -24,6 +26,7 @@ interface ResultsState {
 export const useResultsStore = create<ResultsState>((set) => ({
   preflight: null,
   analysis: null,
+  design: null,
   analyzedRevision: null,
   isSolving: false,
   error: null,
@@ -32,6 +35,7 @@ export const useResultsStore = create<ResultsState>((set) => ({
     set({
       preflight: null,
       analysis: null,
+      design: null,
       analyzedRevision: null,
       error: null,
     }),
@@ -64,6 +68,8 @@ export const useResultsStore = create<ResultsState>((set) => ({
       }
 
       const analysis = await tauriClient.runAnalysis(model);
+      if (outdated()) return false;
+      const design = await tauriClient.runSniDesign(model, analysis);
 
       if (outdated()) return false;
       const safeComboIdx = Math.min(
@@ -74,6 +80,7 @@ export const useResultsStore = create<ResultsState>((set) => ({
 
       set({
         analysis,
+        design,
         analyzedRevision: modelRevision,
         isSolving: false,
         error: null,
@@ -82,7 +89,7 @@ export const useResultsStore = create<ResultsState>((set) => ({
       useUiStore
         .getState()
         .showToast(
-          `Solved ${analysis.combos.length} combinations in ${analysis.solve_time_ms.toFixed(2)} ms`,
+          `Solved ${analysis.combos.length} combos (${analysis.solve_time_ms.toFixed(2)} ms) · Max DCR ${design.max_dcr.toFixed(3)}`,
           "success",
         );
       return true;

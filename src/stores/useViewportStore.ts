@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { CameraPreset, ProjectionMode } from "../types/structural";
 
-export type DiagramType = "none" | "m3" | "m2" | "v2" | "v3" | "n" | "t" | "axial_mpa" | "s11_min_mpa" | "s11_max_mpa" | "ratio";
+export type DiagramType = "none" | "m3" | "m2" | "v2" | "v3" | "n" | "t" | "axial_mpa" | "s11_min_mpa" | "s11_max_mpa" | "ratio" | "dcr";
 
 interface ViewportState {
   cameraPreset: CameraPreset;

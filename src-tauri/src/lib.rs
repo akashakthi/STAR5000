@@ -12,6 +12,7 @@ pub fn run() {
             commands::project_save,
             commands::model_preflight,
             commands::solver_run_analysis,
+            commands::design_run_sni1729,
             commands::s2k_export_file,
             commands::s2k_import_file,
             commands::s2k_preview,
