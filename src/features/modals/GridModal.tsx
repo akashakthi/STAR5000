@@ -48,6 +48,7 @@ export function GridModal() {
     return bm?.section_id ?? model.sections[0]?.id ?? "";
   });
   const [busy, setBusy] = useState(false);
+  const [reset, setReset] = useState(false);
 
   const totalX = useMemo(() => xSpacings.reduce((a, b) => a + b, 0), [xSpacings]);
   const totalY = useMemo(() => ySpacings.reduce((a, b) => a + b, 0), [ySpacings]);
@@ -70,7 +71,16 @@ export function GridModal() {
         beamSection: beamSec,
         fixedBase,
       });
+      // Grid generation replaces the frame. Keep the user's patterns and combinations
+      // together so that imported pattern references cannot silently change meaning.
+      next.load_patterns = model.load_patterns;
+      next.combinations = model.combinations;
+      next.materials = model.materials;
+      next.sections = model.sections;
+      next.member_loads = next.member_loads.filter((load) =>
+        model.load_patterns.some((p) => p.id === load.pattern_id));
       replaceModelFromGrid(next);
+      useModelStore.getState().clearSelection();
       clearResults();
       closeModal();
       showToast(
@@ -96,12 +106,19 @@ export function GridModal() {
           <Button variant="secondary" onClick={closeModal}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={handleApply} disabled={busy}>
+          <Button variant="primary" onClick={handleApply} disabled={busy || (model.members.length > 0 && !reset)}>
             {busy ? "Generating..." : "OK · Generate Frame"}
           </Button>
         </>
       }
     >
+      {model.members.length > 0 && (
+        <label className="mb-4 flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-[12px] text-amber-950">
+          <input type="checkbox" className="mt-0.5" checked={reset} onChange={(e) => setReset(e.target.checked)} />
+          Rebuild members and supports, clear joint loads (including wind) and replace frame loads with defaults.
+          Combinations are kept. Review loads before analysis.
+        </label>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-[1.3fr_0.9fr] gap-5">
         <div className="space-y-4">
           <AxisEditor

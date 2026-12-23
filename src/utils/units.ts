@@ -39,10 +39,3 @@ export function formatLineLoad(nm: number, system: UnitSystem): string {
   }
   return `${nm.toFixed(1)} N/mm`;
 }
-
-export function dcrColorHex(dcr: number): string {
-  if (dcr > 1.0) return "#DC2626"; // FAIL crimson
-  if (dcr >= 0.85) return "#D97706"; // NEAR LIMIT amber
-  if (dcr >= 0.50) return "#16A34A"; // SAFE emerald
-  return "#0284C7"; // LOW UTIL sky
-}

@@ -4,7 +4,6 @@ use std::path::Path;
 
 use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Workbook};
 use star5000_core::domain::model::StructuralModel;
-use star5000_core::domain::sni1729::{DcrStatus, SniDesignReport};
 use star5000_core::domain::solver::AnalysisResults;
 
 use crate::error::AppError;
@@ -18,31 +17,11 @@ fn ensure_parent(path: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-fn role_label(r: star5000_core::domain::model::MemberRole) -> &'static str {
-    match r {
-        star5000_core::domain::model::MemberRole::Column => "Column",
-        star5000_core::domain::model::MemberRole::PrimaryBeam => "Primary Beam",
-        star5000_core::domain::model::MemberRole::SecondaryBeam => "Secondary Beam",
-        star5000_core::domain::model::MemberRole::Brace => "Brace",
-    }
-}
-
-fn status_label(s: DcrStatus) -> &'static str {
-    match s {
-        DcrStatus::Fail => "FAIL",
-        DcrStatus::NearLimit => "NEAR LIMIT",
-        DcrStatus::Safe => "SAFE",
-        DcrStatus::LowUtil => "LOW UTIL",
-    }
-}
-
-/// Exports a styled 5-sheet Excel workbook (`.xlsx`) containing Executive Summary,
-/// SNI 1729:2020 Design Checks, Force Envelope, Joint Displacements, and Support Reactions.
+/// Analysis, station stresses, forces, displacements and reactions.
 pub fn export_xlsx(
     path: &str,
     model: &StructuralModel,
     analysis: &AnalysisResults,
-    sni: &SniDesignReport,
 ) -> Result<usize, AppError> {
     ensure_parent(path)?;
     let mut wb = Workbook::new();
@@ -72,12 +51,6 @@ pub fn export_xlsx(
         .set_font_color(Color::RGB(0x15803D))
         .set_background_color(Color::RGB(0xDCFCE7))
         .set_border(FormatBorder::Thin);
-    let fmt_warn = Format::new()
-        .set_bold()
-        .set_align(FormatAlign::Center)
-        .set_font_color(Color::RGB(0xB45309))
-        .set_background_color(Color::RGB(0xFEF3C7))
-        .set_border(FormatBorder::Thin);
     let fmt_fail = Format::new()
         .set_bold()
         .set_align(FormatAlign::Center)
@@ -88,19 +61,19 @@ pub fn export_xlsx(
     // 1. Executive Summary
     let ws1 = wb.add_worksheet();
     ws1.set_name("Executive Summary").map_err(|e| AppError::io(e.to_string()))?;
-    ws1.merge_range(0, 0, 0, 5, "STAR5000 — 3D Steel Frame Analysis & SNI 1729:2020 Report", &fmt_title)
+    ws1.merge_range(0, 0, 0, 5, "STAR5000 — 3D Frame Forces & Stresses", &fmt_title)
         .map_err(|e| AppError::io(e.to_string()))?;
 
     let kv: [(&str, String); 9] = [
         ("Project Name", model.name.clone()),
-        ("Design Standard", "SNI 1729:2020 (DFBK / LRFD)".to_string()),
-        ("Display Units", "kN, m, C".to_string()),
+        ("Analysis", "Linear elastic frame".to_string()),
+        ("Display Units", "kN, m, MPa".to_string()),
         ("Joints / Members / DOFs", format!("{} joints / {} members / {} DOF", model.joints.len(), model.members.len(), model.joints.len() * 6)),
         ("Solve Time (Rust LU)", format!("{:.3} ms", analysis.solve_time_ms)),
-        ("Max Governing DCR", format!("{:.3} @ {}", sni.max_dcr, sni.critical_member_id)),
-        ("Member Status Counts", format!("{} SAFE / {} FAIL", sni.safe_count, sni.fail_count)),
-        ("Max Beam Sag (L/240)", format!("{:.2} mm / {:.2} mm (DCR {:.3})", sni.serviceability.max_beam_deflection_m * 1e3, sni.serviceability.beam_limit_m * 1e3, sni.serviceability.beam_dcr)),
-        ("Max Story Drift (H/400)", format!("{:.5} / {:.5} (DCR {:.3})", sni.serviceability.max_story_drift_ratio, sni.serviceability.drift_limit_ratio, sni.serviceability.drift_dcr)),
+        ("Stress convention", "Positive tension, negative compression".to_string()),
+        ("Axial", "N/A at each station".to_string()),
+        ("S11 min / max", "Axial plus biaxial bending at each station".to_string()),
+        ("Limits", "C/L axial only. No capacity check.".to_string()),
     ];
     for (i, (k, v)) in kv.iter().enumerate() {
         let r = (i + 2) as u32;
@@ -129,50 +102,44 @@ pub fn export_xlsx(
         ).map_err(|e| AppError::io(e.to_string()))?;
     }
     ws1.set_column_width(0, 26).ok();
+    ws1.write_string_with_format(13, 6, "Load factors", &fmt_header).map_err(|e| AppError::io(e.to_string()))?;
+    ws1.set_column_width(6, 52).ok();
+    for (i, combo) in model.combinations.iter().enumerate() {
+        let factors = combo.factors.iter().map(|(p, v)| format!("{v} x {p}")).collect::<Vec<_>>().join(" + ").replace("+ -", "- ");
+        ws1.write_string_with_format(14 + i as u32, 6, factors, &fmt_text).map_err(|e| AppError::io(e.to_string()))?;
+    }
     for c in 1..=5 {
         ws1.set_column_width(c, 18).ok();
     }
 
-    // 2. SNI 1729:2020 Design Check
     let ws2 = wb.add_worksheet();
-    ws2.set_name("SNI 1729-2020 Design").map_err(|e| AppError::io(e.to_string()))?;
-    let sni_headers = [
-        "Member", "Role", "Section", "Governing Combo",
-        "Pu (kN)", "Vu (kN)", "Mux (kNm)", "Muy (kNm)",
-        "phiPn (kN)", "phiVn (kN)", "phiMnx (kNm)", "phiMny (kNm)",
-        "DCR Flex", "DCR Shear", "DCR Axial", "DCR H1-1", "Max DCR", "Status",
-    ];
-    for (c, h) in sni_headers.iter().enumerate() {
+    ws2.set_name("Forces and Stresses").map_err(|e| AppError::io(e.to_string()))?;
+    let headers = ["Combination", "Member", "x (m)", "N (kN)", "V2 (kN)", "V3 (kN)",
+        "T (kNm)", "M2 (kNm)", "M3 (kNm)", "Axial (MPa)", "S11 min (MPa)", "S11 max (MPa)"];
+    for (c, h) in headers.iter().enumerate() {
         ws2.write_string_with_format(0, c as u16, *h, &fmt_header).map_err(|e| AppError::io(e.to_string()))?;
+        ws2.set_column_width(c as u16, if c == 0 { 32 } else { 18 }).ok();
     }
-    for (i, md) in sni.members.iter().enumerate() {
-        let r = (i + 1) as u32;
-        ws2.write_string_with_format(r, 0, &md.member_id, &fmt_text).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_string_with_format(r, 1, role_label(md.role), &fmt_text).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_string_with_format(r, 2, &md.section_name, &fmt_text).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_string_with_format(r, 3, &md.governing_combo, &fmt_text).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 4, md.demand_pu_n / 1e3, &fmt_num2).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 5, md.demand_vu_n / 1e3, &fmt_num2).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 6, md.demand_mux_nm / 1e3, &fmt_num2).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 7, md.demand_muy_nm / 1e3, &fmt_num2).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 8, md.phi_pn_n / 1e3, &fmt_num2).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 9, md.phi_vn_n / 1e3, &fmt_num2).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 10, md.phi_mnx_nm / 1e3, &fmt_num2).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 11, md.phi_mny_nm / 1e3, &fmt_num2).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 12, md.dcr_flexure, &fmt_num3).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 13, md.dcr_shear, &fmt_num3).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 14, md.dcr_axial, &fmt_num3).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 15, md.dcr_interaction, &fmt_num3).map_err(|e| AppError::io(e.to_string()))?;
-        ws2.write_number_with_format(r, 16, md.governing_dcr, &fmt_num3).map_err(|e| AppError::io(e.to_string()))?;
-        let st_fmt = match md.status {
-            DcrStatus::Fail => &fmt_fail,
-            DcrStatus::NearLimit => &fmt_warn,
-            _ => &fmt_safe,
-        };
-        ws2.write_string_with_format(r, 17, status_label(md.status), st_fmt).map_err(|e| AppError::io(e.to_string()))?;
-    }
-    for c in 0..18 {
-        ws2.set_column_width(c, if c == 2 || c == 3 { 20 } else { 13 }).ok();
+    let mut r = 1;
+    for combo in &analysis.combos {
+        for member in &combo.members {
+            for st in &member.stations {
+                ws2.write_string(r, 0, &combo.combo_name).map_err(|e| AppError::io(e.to_string()))?;
+                ws2.write_string(r, 1, &member.member_id).map_err(|e| AppError::io(e.to_string()))?;
+                for (i, v) in [Some(st.x_m), Some(st.axial_n / 1e3), Some(st.shear_v2 / 1e3),
+                    Some(st.shear_v3 / 1e3), Some(st.torsion_t / 1e3), Some(st.moment_m2 / 1e3),
+                    Some(st.moment_m3 / 1e3), Some(st.axial_mpa), st.s11_min_mpa, st.s11_max_mpa]
+                    .into_iter().enumerate() {
+                    let col = i as u16 + 2;
+                    if let Some(value) = v {
+                        ws2.write_number_with_format(r, col, value, &fmt_num3).map_err(|e| AppError::io(e.to_string()))?;
+                    } else {
+                        ws2.write_string(r, col, "N/A").map_err(|e| AppError::io(e.to_string()))?;
+                    }
+                }
+                r += 1;
+            }
+        }
     }
 
     // 3. Frame Forces Envelope
@@ -290,7 +257,6 @@ pub fn export_pdf(
     path: &str,
     model: &StructuralModel,
     analysis: &AnalysisResults,
-    sni: &SniDesignReport,
 ) -> Result<usize, AppError> {
     ensure_parent(path)?;
 
@@ -335,7 +301,7 @@ pub fn export_pdf(
         0.720,
         0.980,
         &format!(
-            "Project: {}  |  Code: SNI 1729:2020 (DFBK)  |  Units: kN, m, C",
+            "Project: {}  |  Elastic forces & stresses  |  kN, m, MPa",
             model.name
         ),
     );
@@ -346,7 +312,7 @@ pub fn export_pdf(
     y -= 16.0;
     let summary_lines = [
         format!(
-            "Geometry : {} Joints | {} Members | {} Active DOFs | Grids X/Y/Z = {}/{}/{}",
+            "Geometry : {} Joints | {} Members | {} Total DOFs | Grids X/Y/Z = {}/{}/{}",
             model.joints.len(),
             model.members.len(),
             model.joints.len() * 6,
@@ -371,17 +337,8 @@ pub fn export_pdf(
             "Solver   : 6-DOF 3D Direct Stiffness Method (nalgebra LU partial pivot) — {:.3} ms",
             analysis.solve_time_ms
         ),
-        format!(
-            "Max DCR  : {:.3} @ {}   |   Status: {} SAFE / {} FAIL",
-            sni.max_dcr, sni.critical_member_id, sni.safe_count, sni.fail_count
-        ),
-        format!(
-            "Service  : Beam sag = {:.2} mm (lim L/240 = {:.2} mm) | Max drift = {:.5} (lim H/400 = {:.5})",
-            sni.serviceability.max_beam_deflection_m * 1e3,
-            sni.serviceability.beam_limit_m * 1e3,
-            sni.serviceability.max_story_drift_ratio,
-            sni.serviceability.drift_limit_ratio
-        ),
+        "S11 at sampled stations, tension (+), compression (-). C/L profiles: axial stress only.".to_string(),
+        "Elastic response only. No strength or stability checks.".to_string(),
     ];
     for line in &summary_lines {
         draw_text(&mut cur, "F3", 8.0, MARGIN_X, y, 0.059, 0.090, 0.165, line);
@@ -406,6 +363,7 @@ pub fn export_pdf(
     );
     y -= 14.0;
     for combo in &analysis.combos {
+        if y < BOTTOM_Y + 16.0 { new_page(&mut pages, &mut cur, &mut y); }
         let row = format!(
             "{:<24} {:>12.2} kN {:>12.2} kN {:>9.4}% {:>9.4}%     {}",
             &combo.combo_name.chars().take(24).collect::<String>(),
@@ -421,99 +379,44 @@ pub fn export_pdf(
     }
     y -= 12.0;
 
-    // 3. SNI 1729:2020 Summary Table (sorted by descending DCR)
-    draw_text(&mut cur, "F2", 11.5, MARGIN_X, y, 0.114, 0.306, 0.847, "3. SNI 1729:2020 Member Design Summary (Sorted by DCR)");
-    y -= 16.0;
-
-    let draw_sni_hdr = |buf: &mut String, py: f64| {
-        draw_rect(buf, MARGIN_X, py - 4.0, PAGE_W - 2.0 * MARGIN_X, 15.0, 0.118, 0.161, 0.231);
-        draw_text(
-            buf,
-            "F3",
-            7.4,
-            MARGIN_X + 5.0,
-            py,
-            1.0,
-            1.0,
-            1.0,
-            "Mem    Section            Combo                 Flex    Shear   Axial   H1-1    Max     Status",
-        );
-    };
-    draw_sni_hdr(&mut cur, y);
-    y -= 14.0;
-
-    let mut sorted = sni.members.clone();
-    sorted.sort_by(|a, b| b.governing_dcr.partial_cmp(&a.governing_dcr).unwrap_or(std::cmp::Ordering::Equal));
-    for md in &sorted {
-        if y < BOTTOM_Y + 20.0 {
-            new_page(&mut pages, &mut cur, &mut y);
-            draw_sni_hdr(&mut cur, y);
-            y -= 14.0;
-        }
-        let line = format!(
-            "{:<6} {:<18} {:<21} {:>6.3}  {:>6.3}  {:>6.3}  {:>6.3}  {:>6.3}  {}",
-            md.member_id.chars().take(6).collect::<String>(),
-            md.section_name.chars().take(18).collect::<String>(),
-            md.governing_combo.chars().take(21).collect::<String>(),
-            md.dcr_flexure,
-            md.dcr_shear,
-            md.dcr_axial,
-            md.dcr_interaction,
-            md.governing_dcr,
-            status_label(md.status),
-        );
-        let col = match md.status {
-            DcrStatus::Fail => (0.80, 0.10, 0.10),
-            DcrStatus::NearLimit => (0.70, 0.35, 0.03),
-            _ => (0.06, 0.09, 0.16),
-        };
-        draw_text(&mut cur, "F3", 7.3, MARGIN_X + 5.0, y, col.0, col.1, col.2, &line);
-        y -= 11.2;
-    }
-
-    // 4. Step-by-Step Governing Equations for Top 3 Critical Members
-    y -= 14.0;
-    if y < BOTTOM_Y + 110.0 {
-        new_page(&mut pages, &mut cur, &mut y);
-    }
-    draw_text(&mut cur, "F2", 11.5, MARGIN_X, y, 0.114, 0.306, 0.847, "4. Governing Member Calculation Audit (Top 4 Critical)");
-    y -= 16.0;
-
-    for md in sorted.iter().take(4) {
-        if y < BOTTOM_Y + 86.0 {
-            new_page(&mut pages, &mut cur, &mut y);
-        }
-        draw_rect(&mut cur, MARGIN_X, y - 3.0, PAGE_W - 2.0 * MARGIN_X, 14.0, 0.933, 0.953, 0.988);
-        draw_text(
-            &mut cur,
-            "F2",
-            8.5,
-            MARGIN_X + 6.0,
-            y,
-            0.059,
-            0.090,
-            0.165,
-            &format!(
-                "{} ({}) — {} — Combo: {} — DCR {:.3} [{}]",
-                md.member_id,
-                role_label(md.role),
-                md.section_name,
-                md.governing_combo,
-                md.governing_dcr,
-                status_label(md.status)
-            ),
-        );
-        y -= 14.0;
-        for st in &md.steps {
-            if y < BOTTOM_Y + 26.0 {
+    // Extreme values are sampled independently, per combination and member.
+    for combo in &analysis.combos {
+        let mut header = true;
+        for member in &combo.members {
+            if y < BOTTOM_Y + 62.0 {
                 new_page(&mut pages, &mut cur, &mut y);
+                header = true;
             }
-            draw_text(&mut cur, "F2", 7.4, MARGIN_X + 10.0, y, 0.114, 0.306, 0.847, &format!("[{}] {}", st.clause, st.label));
-            y -= 10.0;
-            draw_text(&mut cur, "F3", 6.8, MARGIN_X + 16.0, y, 0.28, 0.33, 0.41, &st.value);
+            if header {
+                draw_text(&mut cur, "F2", 10.0, MARGIN_X, y, 0.114, 0.306, 0.847,
+                    &format!("Forces / Stresses  |  {}  |  kN, kNm, MPa", combo.combo_name.chars().take(43).collect::<String>()));
+                y -= 13.0;
+                if let Some(c) = model.combinations.iter().find(|c| c.id == combo.combo_id) {
+                    let factors = c.factors.iter().map(|(p, v)| format!("{v} x {p}")).collect::<Vec<_>>().join(" + ").replace("+ -", "- ");
+                    for line in factors.chars().collect::<Vec<_>>().chunks(108) {
+                        if y < BOTTOM_Y + 42.0 { new_page(&mut pages, &mut cur, &mut y); }
+                        draw_text(&mut cur, "F3", 7.5, MARGIN_X, y, 0.22, 0.30, 0.42, &line.iter().collect::<String>());
+                        y -= 12.0;
+                    }
+                }
+                draw_text(&mut cur, "F3", 7.3, MARGIN_X, y, 0.059, 0.090, 0.165,
+                    "Member          |N|      |V2|      |V3|       |T|      |M2|      |M3|    Axial min  Axial max    S11 min    S11 max");
+                y -= 13.0;
+                header = false;
+            }
+            let lo = member.stations.iter().filter_map(|s| s.s11_min_mpa).reduce(f64::min);
+            let hi = member.stations.iter().filter_map(|s| s.s11_max_mpa).reduce(f64::max);
+            let a = member.stations.iter().map(|s| s.axial_mpa);
+            let number = |v: Option<f64>| v.map_or_else(|| "N/A".to_string(), |v| format!("{v:.2}"));
+            let row = format!("{:<9} {:>9.2} {:>9.2} {:>9.2} {:>9.2} {:>9.2} {:>9.2} {:>10} {:>10} {:>10} {:>10}",
+                member.member_id, member.max_abs_n / 1e3, member.max_abs_v2 / 1e3,
+                member.max_abs_v3 / 1e3, member.max_abs_t / 1e3, member.max_abs_m2 / 1e3,
+                member.max_abs_m3 / 1e3, number(a.clone().reduce(f64::min)), number(a.reduce(f64::max)),
+                number(lo), number(hi));
+            draw_text(&mut cur, "F3", 7.3, MARGIN_X, y, 0.059, 0.090, 0.165, &row);
             y -= 11.0;
         }
-        y -= 6.0;
+        y -= 12.0;
     }
 
     if !cur.is_empty() {
@@ -597,18 +500,16 @@ pub fn export_pdf(
 mod tests {
     use super::*;
     use star5000_core::domain::model::templates::template_4story_reference;
-    use star5000_core::domain::sni1729::{run_sni_design, DesignOptions};
     use star5000_core::domain::solver::run_analysis;
 
     #[test]
     fn export_xlsx_produces_valid_workbook() {
         let model = template_4story_reference();
         let analysis = run_analysis(&model).expect("analysis");
-        let sni = run_sni_design(&model, &analysis, &DesignOptions::default());
         let path = std::env::temp_dir().join("star5000_test_report.xlsx");
         let path_str = path.to_string_lossy().to_string();
 
-        let bytes = export_xlsx(&path_str, &model, &analysis, &sni).expect("xlsx export");
+        let bytes = export_xlsx(&path_str, &model, &analysis).expect("xlsx export");
         assert!(bytes > 4000, "unexpectedly small xlsx: {bytes} bytes");
         let raw = fs::read(&path).expect("read xlsx");
         assert_eq!(&raw[0..2], b"PK", "xlsx must start with ZIP PK signature");
@@ -620,17 +521,18 @@ mod tests {
     fn export_pdf_produces_valid_multipage_report() {
         let model = template_4story_reference();
         let analysis = run_analysis(&model).expect("analysis");
-        let sni = run_sni_design(&model, &analysis, &DesignOptions::default());
         let path = std::env::temp_dir().join("star5000_test_report.pdf");
         let path_str = path.to_string_lossy().to_string();
 
-        let bytes = export_pdf(&path_str, &model, &analysis, &sni).expect("pdf export");
+        let bytes = export_pdf(&path_str, &model, &analysis).expect("pdf export");
         assert!(bytes > 2000, "unexpectedly small pdf: {bytes} bytes");
         let raw = fs::read(&path).expect("read pdf");
         let text = String::from_utf8_lossy(&raw);
         assert!(text.starts_with("%PDF-1.4"));
         assert!(text.contains("STAR5000"));
-        assert!(text.contains("SNI 1729:2020"));
+        assert!(text.contains("S11 min"));
+        assert!(text.contains("1.4 x DEAD"));
+        assert!(!text.contains("SNI"));
         assert!(text.trim_end().ends_with("%%EOF"));
         let _ = fs::remove_file(&path);
         println!("[PDF Export] {bytes} bytes | valid multi-page PDF 1.4");

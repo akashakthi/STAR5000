@@ -1,9 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useModelStore } from "../../stores/useModelStore";
-import { useResultsStore } from "../../stores/useResultsStore";
 import { useViewportStore } from "../../stores/useViewportStore";
-import { dcrColorHex } from "../../utils/units";
 
 const ROLE_STROKE = {
   column: "#16A34A",
@@ -16,8 +14,7 @@ export function SplitOrthoView() {
   const model = useModelStore((s) => s.model)!;
   const selectedMemberId = useModelStore((s) => s.selectedMemberId);
   const selectMember = useModelStore((s) => s.selectMember);
-  const sniReport = useResultsStore((s) => s.sniReport);
-  const showDcrHeatmap = useViewportStore((s) => s.showDcrHeatmap);
+  const right = useViewportStore((s) => s.rightPanelOpen);
   const showLabels = useViewportStore((s) => s.showLabels);
 
   const yLevels = model.grid.y.length > 0 ? model.grid.y : [{ label: "A", ordinate_m: 0 }];
@@ -30,11 +27,9 @@ export function SplitOrthoView() {
   const zTarget = zLevels[Math.min(zIdx, zLevels.length - 1)]?.ordinate_m ?? 0;
 
   const jointMap = new Map(model.joints.map((j) => [j.id, j]));
-  const dcrMap = new Map(sniReport?.members.map((d) => [d.member_id, d.governing_dcr]) ?? []);
 
   const strokeFor = (id: string, role: keyof typeof ROLE_STROKE) => {
     if (id === selectedMemberId) return "#0EA5E9";
-    if (showDcrHeatmap && dcrMap.has(id)) return dcrColorHex(dcrMap.get(id)!);
     return ROLE_STROKE[role];
   };
 
@@ -65,7 +60,7 @@ export function SplitOrthoView() {
   const xyCols = model.joints.filter((j) => Math.abs(j.z - zTarget) < 0.05);
 
   return (
-    <div className="cad-grid-bg grid h-full w-full grid-cols-1 lg:grid-cols-2 gap-3 p-3 pt-16 pb-20 pl-[264px] pr-[316px]">
+    <div className="cad-grid-bg grid h-full w-full grid-cols-1 lg:grid-cols-2 gap-3 p-3 pt-16 pb-20" style={{ paddingLeft: 12, paddingRight: right ? 316 : 12 }}>
       {/* Left Pane: SIDE Y · X–Z Elevation */}
       <div className="glass-panel flex flex-col overflow-hidden rounded-[14px]">
         <div className="flex items-center justify-between border-b border-slate-200/80 px-3.5 py-2">
@@ -125,14 +120,13 @@ export function SplitOrthoView() {
                     const jb = jointMap.get(m.end_joint_id)!;
                     const mx = (px(ja.x) + px(jb.x)) / 2;
                     const mz = (pz(ja.z) + pz(jb.z)) / 2;
-                    const dcr = dcrMap.get(m.id);
                     return (
                       <g key={m.id} className="cursor-pointer" onClick={() => selectMember(m.id)}>
                         <line x1={px(ja.x)} y1={pz(ja.z)} x2={px(jb.x)} y2={pz(jb.z)} stroke="transparent" strokeWidth={12} />
                         <line x1={px(ja.x)} y1={pz(ja.z)} x2={px(jb.x)} y2={pz(jb.z)} stroke={strokeFor(m.id, m.role)} strokeWidth={m.id === selectedMemberId ? 6 : 4.2} strokeLinecap="round" />
-                        {(showLabels || showDcrHeatmap) && (
+                        {showLabels && (
                           <text x={mx} y={mz - 6} textAnchor="middle" fontSize="9" fontFamily="JetBrains Mono" fontWeight="700" fill="#0F172A">
-                            {showDcrHeatmap && dcr !== undefined ? dcr.toFixed(2) : m.id}
+                            {m.id}
                           </text>
                         )}
                       </g>
@@ -207,14 +201,13 @@ export function SplitOrthoView() {
                     const jb = jointMap.get(m.end_joint_id)!;
                     const mx = (px(ja.x) + px(jb.x)) / 2;
                     const my = (py(ja.y) + py(jb.y)) / 2;
-                    const dcr = dcrMap.get(m.id);
                     return (
                       <g key={m.id} className="cursor-pointer" onClick={() => selectMember(m.id)}>
                         <line x1={px(ja.x)} y1={py(ja.y)} x2={px(jb.x)} y2={py(jb.y)} stroke="transparent" strokeWidth={12} />
                         <line x1={px(ja.x)} y1={py(ja.y)} x2={px(jb.x)} y2={py(jb.y)} stroke={strokeFor(m.id, m.role)} strokeWidth={m.id === selectedMemberId ? 6 : 4.2} strokeLinecap="round" />
-                        {(showLabels || showDcrHeatmap) && (
+                        {showLabels && (
                           <text x={mx} y={my - 6} textAnchor="middle" fontSize="9" fontFamily="JetBrains Mono" fontWeight="700" fill="#0F172A">
-                            {showDcrHeatmap && dcr !== undefined ? dcr.toFixed(2) : m.id}
+                            {m.id}
                           </text>
                         )}
                       </g>

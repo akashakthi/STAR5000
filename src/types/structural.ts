@@ -1,6 +1,6 @@
 export type UnitSystem = "kn_m" | "n_mm";
 
-export type CameraPreset = "iso" | "top" | "side_x" | "side_y" | "front";
+export type CameraPreset = "iso" | "top" | "side_x" | "side_y" | "front" | "back_x" | "bottom";
 
 export type ProjectionMode = "perspective" | "orthographic";
 
@@ -175,6 +175,9 @@ export interface ForceStation {
   torsion_t: number;
   moment_m2: number;
   moment_m3: number;
+  axial_mpa: number;
+  s11_min_mpa: number | null;
+  s11_max_mpa: number | null;
   disp_global: [number, number, number];
 }
 
@@ -231,65 +234,6 @@ export interface AnalysisResults {
   combos: ComboAnalysisResult[];
   envelope: EnvelopeMemberForces[];
   solve_time_ms: number;
-}
-
-export interface CalculationStep {
-  clause: string;
-  label: string;
-  formula: string;
-  value: string;
-}
-
-export type DcrStatus = "LOW_UTIL" | "SAFE" | "NEAR_LIMIT" | "FAIL";
-
-export interface DesignOptions {
-  cb_override: number | null;
-  k_override: [number, number] | null;
-  include_b2_amplification: boolean;
-}
-
-export interface MemberDesignCheck {
-  member_id: string;
-  role: MemberRole;
-  section_name: string;
-  governing_combo: string;
-  dcr_flexure: number;
-  dcr_shear: number;
-  dcr_axial: number;
-  dcr_interaction: number;
-  governing_dcr: number;
-  status: DcrStatus;
-  demand_pu_n: number;
-  demand_vu_n: number;
-  demand_mux_nm: number;
-  demand_muy_nm: number;
-  phi_pn_n: number;
-  phi_vn_n: number;
-  phi_mnx_nm: number;
-  phi_mny_nm: number;
-  steps: CalculationStep[];
-}
-
-export interface ServiceabilityCheck {
-  max_beam_deflection_m: number;
-  beam_limit_m: number;
-  beam_dcr: number;
-  max_story_drift_ratio: number;
-  drift_limit_ratio: number;
-  drift_dcr: number;
-  passed: boolean;
-  governing_beam_id: string;
-  governing_story: string;
-}
-
-export interface SniDesignReport {
-  members: MemberDesignCheck[];
-  serviceability: ServiceabilityCheck;
-  max_dcr: number;
-  critical_member_id: string;
-  safe_count: number;
-  fail_count: number;
-  all_passed: boolean;
 }
 
 export interface AppError {

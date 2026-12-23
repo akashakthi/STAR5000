@@ -1,6 +1,6 @@
 # STAR5000 — User Guide
 
-**Product:** STAR5000 — *3D Steel Frame Analysis & SNI 1729:2020 Design Studio*  
+**Product:** STAR5000 — *3D Steel Frame Analysis | Forces & Stresses*
 **Platform:** Windows 10 / 11 (64-bit, offline desktop)  
 **UI Language:** English  
 
@@ -48,22 +48,18 @@ The top workflow bar guides you through the structural modeling and design seque
 - **Inline Editing:** Click any member in the 3D viewport to reassign its section, adjust unbraced length `Lb`, or inspect geometry in the right Property Inspector. Click any joint to toggle support restraints.
 
 ### Step 3 — Loads & Combinations (`3 Loads`)
-- Inspect and edit load patterns (`DEAD` with automatic beam + column self-weight multiplier `1.0`, `LIVE`, `SDL`, `WIND X`, `WIND Y`).
+- Inspect available load patterns (`DEAD` with automatic beam + column self-weight multiplier `1.0`, `LIVE`, `WIND X`, `WIND Y`).
 - Assign **uniform distributed loads**, **4-station trapezoidal loads**, or **nodal/joint forces**.
-- Review DFBK / LRFD load combinations (`1.4D`, `1.2D + 1.6L`, `1.2D + 1.0L + 1.0Wx`, `1.2D + 1.0L + 1.0Wy`, and automatic `ENVELOPE`).
+- Choose **Edit Combinations** to add, copy, rename or delete a row. Set one numeric factor per pattern. Zero excludes a pattern. Negative factors reverse it. Select a row and click **Apply Combinations**. Use distinct names and at least one nonzero factor per row.
+- Grid regeneration resets member assignments and loads. Review the confirmation before replacing a frame.
 
-### Step 4 — Run Analysis (`4 Analyze` / `F5`)
-- Before solving, STAR5000 automatically runs **Pre-Flight Diagnostics**. If base supports are missing, a plain-English alert offers a **1-click Auto-Fix Fixed Supports** button.
-- Once solved (typically `< 2 ms` for a 4-story 270-DOF frame), toggle:
-  - **Deformed Shape** (animated Hermite curve with adjustable scale factor)
-  - **Internal Force Ribbons** (`M3-3`, `M2-2`, `V2-2`, `V3-3`, `N`, `T`) with adjustable scale
-  - **Active Load Combination** dropdown
-- Any edit to geometry, sections, supports, or loads flags existing results with an **`OUTDATED`** badge so stale numbers are never mistaken for current results.
+### Step 4 — Run Analysis (F5)
+Review pre-flight diagnostics, then inspect deformation and equilibrium for the active combination. Any model edit invalidates results. Solve again before exporting.
 
-### Step 5 — SNI 1729:2020 Check (`5 SNI Check`)
-- Enables the **DCR Heatmap** directly on the 3D extruded members (`SAFE` green, `LOW UTIL` blue, `NEAR LIMIT` amber, `FAIL` red).
-- Click any member to open its transparent **SNI 1729:2020 Equation Audit** in the right inspector showing governing clause (`F2`, `G2`, `E3`, `H1-1a`/`H1-1b`), `B1`/`B2` amplification, capacity, demand, and DCR.
-- Open the collapsible **Results Table Drawer** at the bottom of the workspace to browse and review complete tabular displacements, reactions, force envelopes, and member design checks.
+### Step 5 — Show Forces/Stresses
+Choose a combination and one of six force components or three normal stress views. **Axial N/A** divides force by section area. **S11 min** and **S11 max** include biaxial bending at each sampled station on supported profiles. Positive values indicate tension. Negative values indicate compression. Channels and angles show axial stress only.
+
+Use **Scale**, **Fill diagram** and **Show peak values** to change the presentation. Select a member for stress ranges or open **Tables** for a comparison. Equilibrium status only compares forces and reactions. A separate engineering review is needed for strength and stability.
 
 ---
 
@@ -78,7 +74,7 @@ Located in the top-right corner of the 3D viewport (inspired by Unity / Roblox S
 - Toggle **Perspective ⇄ Orthographic** projection or switch on **Split Ortho View** for simultaneous 2-pane inspection.
 
 ### Keyboard Shortcuts & Unit Switching
-- **`F5`** — Run Analysis & SNI 1729:2020 Check
+- **`F5`** — Run Analysis
 - **`Ctrl + S`** — Save `.star5` project
 - **`Ctrl + Z` / `Ctrl + Y`** — Undo / Redo (50-step snapshot history)
 - **`1` – `5`** — Switch camera presets (`3D Iso`, `Top XY`, `Side X YZ`, `Side Y XZ`, `Front`)
@@ -92,5 +88,5 @@ Located in the top-right corner of the 3D viewport (inspired by Unity / Roblox S
 Use the **Save** button or **Export** dropdown in the top bar:
 1. **Save `.star5`:** Stores the complete structural model safely using atomic file writes (`.tmp` → rename) to prevent corruption.
 2. **Export SAP2000 `.s2k`:** Generates a standard SAP2000 v25 text file ready for `File → Import → SAP2000 .s2k Text File...` for independent cross-validation.
-3. **Export Excel `.xlsx`:** Creates a formatted 5-sheet workbook (`Executive Summary`, `SNI 1729:2020`, `Force Envelope`, `Displacements`, `Reactions`) — available after running analysis.
-4. **Export PDF `.pdf`:** Generates a multi-page A4 calculation report ready to attach to engineering or academic submissions — available after running analysis.
+3. **Export Excel `.xlsx`:** Creates a formatted 5-sheet workbook (`Executive Summary`, `Forces and Stresses`, `Force Envelope`, `Displacements`, `Reactions`) — available after running analysis.
+4. **Export PDF `.pdf`:** Generates a multi-page A4 calculation report with load factors, equilibrium, member forces and normal stress ranges — available after running analysis.

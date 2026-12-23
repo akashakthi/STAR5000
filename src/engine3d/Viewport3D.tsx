@@ -6,9 +6,10 @@ import { useResultsStore } from "../stores/useResultsStore";
 import { useUiStore } from "../stores/useUiStore";
 import { useViewportStore } from "../stores/useViewportStore";
 import type { CameraPreset, MemberRole } from "../types/structural";
-import { dcrColorHex, formatForce, formatMoment } from "../utils/units";
+import { peakRatio, ratioColor } from "../utils/frameStress";
+import { formatForce, formatMoment } from "../utils/units";
 import { AxisGizmo } from "./AxisGizmo";
-import { buildExtrudedMemberGeometry, computeLocalAxes } from "./extrudeSection";
+import { buildExtrudedMemberGeometry, computeLocalAxes, memberRotation } from "./extrudeSection";
 
 interface HoverTip {
   x: number;
@@ -25,28 +26,43 @@ const ROLE_COLOR: Record<MemberRole, number> = {
 
 function makeLabelSprite(text: string, bgColor = "#FFFFFF", fgColor = "#0F172A"): THREE.Sprite {
   const canvas = document.createElement("canvas");
-  canvas.width = 160;
+  const width = Math.max(86, text.length * 19 + 44);
+  canvas.width = width;
   canvas.height = 64;
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = bgColor;
   ctx.strokeStyle = "#CBD5E1";
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.roundRect(10, 10, 140, 44, 22);
+  ctx.roundRect(10, 10, width - 20, 44, 22);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = fgColor;
   ctx.font = "700 28px Inter, system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(text, 80, 33);
+  ctx.fillText(text, width / 2, 33);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(1.35, 0.54, 1);
+  sprite.renderOrder = 10;
+  sprite.userData.aspect = width / 64;
   return sprite;
+}
+
+function releaseGraphics(root: THREE.Object3D) {
+  root.traverse((child) => {
+    const object = child as THREE.Mesh;
+    object.geometry?.dispose();
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      if (material instanceof THREE.SpriteMaterial) material.map?.dispose();
+      material?.dispose();
+    }
+  });
+  root.clear();
 }
 
 function getBounds(joints: { x: number; y: number; z: number }[]) {
@@ -63,6 +79,8 @@ function getBounds(joints: { x: number; y: number; z: number }[]) {
 
 function presetOffset(preset: CameraPreset, dist: number): THREE.Vector3 {
   switch (preset) {
+    case "back_x": return new THREE.Vector3(-dist, 0, 0);
+    case "bottom": return new THREE.Vector3(0, -0.001, -dist);
     case "top":
       return new THREE.Vector3(0, -0.001, dist);
     case "side_x":
@@ -88,7 +106,7 @@ export function Viewport3D() {
   const clearSelection = useModelStore((s) => s.clearSelection);
 
   const analysis = useResultsStore((s) => s.analysis);
-  const sniReport = useResultsStore((s) => s.sniReport);
+
 
   const cameraPreset = useViewportStore((s) => s.cameraPreset);
   const cameraPresetSeq = useViewportStore((s) => s.cameraPresetSeq);
@@ -98,7 +116,10 @@ export function Viewport3D() {
   const showLoads = useViewportStore((s) => s.showLoads);
   const showLabels = useViewportStore((s) => s.showLabels);
   const showDeformed = useViewportStore((s) => s.showDeformed);
-  const showDcrHeatmap = useViewportStore((s) => s.showDcrHeatmap);
+  const fillDiagram = useViewportStore((s) => s.fillDiagram);
+  const showPeaks = useViewportStore((s) => s.showPeaks);
+  const left = useViewportStore((s) => s.leftPanelOpen);
+  const right = useViewportStore((s) => s.rightPanelOpen);
   const activeDiagram = useViewportStore((s) => s.activeDiagram);
   const diagramScale = useViewportStore((s) => s.diagramScale);
   const deformScale = useViewportStore((s) => s.deformScale);
@@ -144,13 +165,12 @@ export function Viewport3D() {
   const deformStateRef = useRef({ showDeformed: false, animateDeform: false, scale: 24 });
   deformStateRef.current = { showDeformed, animateDeform, scale: deformScale };
 
-  const dcrMap = useMemo(() => {
-    const m = new Map<string, number>();
-    sniReport?.members.forEach((d) => m.set(d.member_id, d.governing_dcr));
-    return m;
-  }, [sniReport]);
+  // Preserve the user's orbit through selection, load and section edits.
+  const geometryKey = useMemo(() => JSON.stringify(model?.joints.map(j => [j.x, j.y, j.z])), [model]);
+  const reveal = useRef<{ start: number; items: { material: THREE.MeshStandardMaterial; delay: number }[] }>({ start: 0, items: [] });
 
   const activeCombo = analysis?.combos[activeComboIndex] ?? null;
+  const ratioCombo = activeDiagram === "ratio" ? activeCombo : null;
 
   // Initialize Three.js WebGL2 engine once.
   useEffect(() => {
@@ -243,6 +263,7 @@ export function Viewport3D() {
     // Pointer raycasting for hover tooltip & selection
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+    raycaster.params.Line.threshold = 0.12;
     let downPos = { x: 0, y: 0 };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -302,7 +323,8 @@ export function Viewport3D() {
     });
     resizeObserver.observe(container);
 
-    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let lastFactor = 1;
     let rafId = 0;
     let lastBasisTick = 0;
     const xAxis = new THREE.Vector3();
@@ -314,7 +336,7 @@ export function Viewport3D() {
       const cam = activeCamRef.current === "perspective" ? perspCam : orthoCam;
 
       if (animRef.current.active) {
-        const t = Math.min(1, (now - animRef.current.startMs) / 300);
+        const t = reduced.matches ? 1 : THREE.MathUtils.clamp((now - animRef.current.startMs) / 280, 0, 1);
         const ease = 1 - Math.pow(1 - t, 3);
         cam.position.lerpVectors(animRef.current.startPos, animRef.current.targetPos, ease);
         controls.target.lerpVectors(animRef.current.startLook, animRef.current.targetLook, ease);
@@ -323,11 +345,20 @@ export function Viewport3D() {
 
       controls.update();
 
-      // Sync harmonic deform pulse when active.
-      if (deformStateRef.current.showDeformed && deformStateRef.current.animateDeform && !prefersReduced) {
-        const factor = 0.55 + 0.45 * Math.sin(now * 0.0038);
-        deformGroup.scale.setScalar(1);
-        deformGroup.userData.pulse = factor;
+      const sweep = reveal.current;
+      if (sweep.items.length) {
+        const elapsed = reduced.matches ? 500 : now - sweep.start;
+        for (const item of sweep.items) {
+          const t = THREE.MathUtils.clamp((elapsed - item.delay) / 240, 0, 1);
+          item.material.emissiveIntensity = 0.42 * Math.sin(t * Math.PI);
+        }
+        if (elapsed >= 480) sweep.items = [];
+      }
+
+      const state = deformStateRef.current;
+      const factor = state.animateDeform && !reduced.matches ? 0.5 + 0.5 * Math.cos(now * 0.0038) : 1;
+      if (state.showDeformed && (factor !== 1 || lastFactor !== 1)) {
+        lastFactor = factor;
         deformGroup.children.forEach((child) => {
           const line = child as THREE.Line;
           const base = line.userData.basePts as THREE.Vector3[] | undefined;
@@ -347,6 +378,17 @@ export function Viewport3D() {
         });
       }
 
+      // Size billboards in CSS pixels so stresses stay legible across models and zoom levels.
+      const px = 2 / (cam.projectionMatrix.elements[5] * Math.max(1, container.clientHeight));
+      const view = new THREE.Vector3();
+      for (const group of [modelGroup, diagramGroup]) {
+        for (const child of group.children) {
+          if (!(child instanceof THREE.Sprite)) continue;
+          const depth = cam === orthoCam ? 1 : -view.copy(child.position).applyMatrix4(cam.matrixWorldInverse).z;
+          const height = (child.userData.memberLabel ? 22 : 27) * px * depth;
+          child.scale.set(height * child.userData.aspect, height, 1);
+        }
+      }
       renderer.render(scene, cam);
 
       // Update Gizmo basis throttled (~30 Hz) to keep React light.
@@ -368,6 +410,8 @@ export function Viewport3D() {
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      releaseGraphics(scene);
+      dirLight.shadow.dispose();
       controls.dispose();
       renderer.dispose();
     };
@@ -403,26 +447,25 @@ export function Viewport3D() {
     }
   }, [projection]);
 
+  useEffect(() => {
+    reveal.current.start = performance.now();
+  }, [geometryKey]);
+
   // Rebuild 3D structural frame geometry whenever model/view options change.
   useEffect(() => {
     const modelGroup = modelGroupRef.current;
     if (!modelGroup || !model) return;
 
-    while (modelGroup.children.length > 0) {
-      const child = modelGroup.children.pop()!;
-      child.traverse((o) => {
-        if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose();
-        const mat = (o as THREE.Mesh).material;
-        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-        else if (mat) mat.dispose();
-      });
-    }
+    releaseGraphics(modelGroup);
     pickablesRef.current = [];
+    reveal.current.items = [];
 
     const bounds = getBounds(model.joints);
     const jointMap = new Map(model.joints.map((j) => [j.id, j]));
     const sectionMap = new Map(model.sections.map((s) => [s.id, s]));
 
+    const resultById = new Map(ratioCombo?.members.map(m => [m.member_id, m]));
+    const fy = new Map(model.materials.map(m => [m.id, m.fy_pa]));
     // Ground CAD grid at Z = 0
     const gridMax = Math.max(bounds.size.x, bounds.size.y, 12) + 8;
     const grid = new THREE.GridHelper(gridMax, Math.round(gridMax), 0xcbd5e1, 0xe2e8f0);
@@ -460,20 +503,9 @@ export function Viewport3D() {
       const pB = new THREE.Vector3(jb.x, jb.y, jb.z);
       const { e1, e2, e3, length } = computeLocalAxes(pA, pB, member.beta_rad);
       const isSelected = member.id === selectedMemberId;
-      const dcr = dcrMap.get(member.id);
-
-      let hexColor = ROLE_COLOR[member.role];
-      if (showDcrHeatmap && dcr !== undefined) {
-        hexColor = new THREE.Color(dcrColorHex(dcr)).getHex();
-      }
-      if (isSelected) {
-        hexColor = 0x0ea5e9;
-      }
-
-      const label =
-        dcr !== undefined
-          ? `${member.id} · ${sec.name} · DCR ${dcr.toFixed(2)}`
-          : `${member.id} · ${sec.name}`;
+      const ratio = ratioCombo ? peakRatio(resultById.get(member.id), fy.get(member.material_id)) : null;
+      const hexColor = ratioCombo ? ratioColor(ratio) : isSelected ? 0x0ea5e9 : ROLE_COLOR[member.role];
+      const label = member.id + " · " + sec.name + (ratioCombo ? " · |S11| / Fy " + (ratio?.toFixed(3) ?? "N/A") : "");
 
       if (showExtruded) {
         const geom = buildExtrudedMemberGeometry(sec.shape, length);
@@ -483,16 +515,18 @@ export function Viewport3D() {
           metalness: 0.25,
           transparent: showDeformed,
           opacity: showDeformed ? 0.26 : 1.0,
-          emissive: isSelected ? new THREE.Color(0x0284c7) : new THREE.Color(0x000000),
-          emissiveIntensity: isSelected ? 0.35 : 0,
+          emissive: isSelected && !ratioCombo ? new THREE.Color(0x0284c7) : new THREE.Color(hexColor),
+          emissiveIntensity: ratioCombo ? 0.22 : isSelected ? 0.35 : 0,
         });
         const mesh = new THREE.Mesh(geom, mat);
+        if (!ratioCombo && !isSelected && performance.now() - reveal.current.start < 480) {
+          const fraction = (Math.max(ja.z, jb.z) - bounds.center.z) / Math.max(bounds.size.z, 1) + 0.5;
+          reveal.current.items.push({ material: mat, delay: fraction * 220 });
+        }
         mesh.castShadow = !showDeformed;
         mesh.receiveShadow = true;
 
-        // Basis matrix aligns local shape (+X -> e3, +Y -> e2, +Z -> e1)
-        const basisMat = new THREE.Matrix4().makeBasis(e3, e2, e1);
-        mesh.quaternion.setFromRotationMatrix(basisMat);
+        mesh.quaternion.copy(memberRotation(e1, e2, e3));
         mesh.position.copy(pA);
         mesh.userData = { kind: "member", id: member.id, label };
         modelGroup.add(mesh);
@@ -527,7 +561,7 @@ export function Viewport3D() {
       if (showLabels) {
         const mid = pA.clone().lerp(pB, 0.5);
         const sp = makeLabelSprite(member.id, "#0F172A", "#FFFFFF");
-        sp.scale.set(0.9, 0.36, 1);
+        sp.userData.memberLabel = true;
         sp.position.copy(mid);
         modelGroup.add(sp);
       }
@@ -577,33 +611,39 @@ export function Viewport3D() {
 
     // Load indicator arrows (DEAD/LIVE gravity + Wind lateral)
     if (showLoads) {
-      const arrowMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
+
       const arrowLen = Math.max(0.9, bounds.radius * 0.085);
       const memberMap = new Map(model.members.map((m) => [m.id, m]));
 
-      // Distributed beam gravity arrows (show clean representative set to avoid clutter)
-      const shownMembers = new Set<string>();
+      // Preview the signed applied intensities before combination factors.
       for (const ml of model.member_loads) {
-        if (shownMembers.has(ml.member_id)) continue;
         const mem = memberMap.get(ml.member_id);
         if (!mem) continue;
         const ja = jointMap.get(mem.start_joint_id);
         const jb = jointMap.get(mem.end_joint_id);
         if (!ja || !jb) continue;
-        shownMembers.add(ml.member_id);
         const pA = new THREE.Vector3(ja.x, ja.y, ja.z);
         const pB = new THREE.Vector3(jb.x, jb.y, jb.z);
-        for (const t of [0.25, 0.5, 0.75]) {
-          const tip = pA.clone().lerp(pB, t).add(new THREE.Vector3(0, 0, 0.16));
-          const arrow = new THREE.ArrowHelper(
-            new THREE.Vector3(0, 0, -1),
-            tip.clone().add(new THREE.Vector3(0, 0, arrowLen)),
-            arrowLen,
-            0xdc2626,
-            arrowLen * 0.34,
-            arrowLen * 0.2,
-          );
-          modelGroup.add(arrow);
+        const { e1, e2, e3 } = computeLocalAxes(pA, pB, mem.beta_rad);
+        const axis = {
+          global_x: new THREE.Vector3(1, 0, 0), global_y: new THREE.Vector3(0, 1, 0),
+          global_z: new THREE.Vector3(0, 0, 1), local1: e1, local2: e2, local3: e3,
+        }[ml.direction];
+        const pts = ml.stations;
+        const peak = Math.max(...pts.map(p => Math.abs(p.load_n_m)));
+        if (!axis || !(peak > 0) || pts.length < 2) continue;
+        const start = pts[0].rel_dist, span = pts[pts.length-1].rel_dist - start;
+        for (const fraction of [0.2, 0.5, 0.8]) {
+          const t = start + span * fraction;
+          const i = pts.findIndex(p => p.rel_dist >= t);
+          if (i < 1) continue;
+          const a = pts[i-1], b = pts[i];
+          const q = THREE.MathUtils.lerp(a.load_n_m, b.load_n_m, (t-a.rel_dist)/(b.rel_dist-a.rel_dist));
+          if (!q) continue;
+          const dir = axis.clone().multiplyScalar(Math.sign(q));
+          const len = arrowLen * (0.3 + 0.7 * Math.abs(q) / peak);
+          const origin = pA.clone().lerp(pB, t).addScaledVector(dir, -len - 0.16);
+          modelGroup.add(new THREE.ArrowHelper(dir, origin, len, 0xdc2626, len * 0.34, len * 0.2));
         }
       }
 
@@ -625,23 +665,16 @@ export function Viewport3D() {
         );
         modelGroup.add(arrow);
       }
-      arrowMat.dispose();
+
     }
-  }, [model, selectedMemberId, selectedJointId, showExtruded, showSupports, showLoads, showLabels, showDeformed, showDcrHeatmap, dcrMap]);
+  }, [model, selectedMemberId, selectedJointId, showExtruded, showSupports, showLoads, showLabels, showDeformed, geometryKey, ratioCombo]);
 
   // Rebuild Deformed Shape curves whenever combo/scale/flag changes.
   useEffect(() => {
     const deformGroup = deformGroupRef.current;
     if (!deformGroup) return;
 
-    while (deformGroup.children.length > 0) {
-      const child = deformGroup.children.pop()!;
-      child.traverse((o) => {
-        if ((o as THREE.Line).geometry) (o as THREE.Line).geometry.dispose();
-        const m = (o as THREE.Line).material;
-        if (m && !Array.isArray(m)) m.dispose();
-      });
-    }
+    releaseGraphics(deformGroup);
 
     if (!showDeformed || !model || !activeCombo) return;
 
@@ -681,17 +714,9 @@ export function Viewport3D() {
     const diagramGroup = diagramGroupRef.current;
     if (!diagramGroup) return;
 
-    while (diagramGroup.children.length > 0) {
-      const child = diagramGroup.children.pop()!;
-      child.traverse((o) => {
-        if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose();
-        const m = (o as THREE.Mesh).material;
-        if (Array.isArray(m)) m.forEach((x) => x.dispose());
-        else if (m) m.dispose();
-      });
-    }
+    releaseGraphics(diagramGroup);
 
-    if (activeDiagram === "none" || !model || !activeCombo) return;
+    if (activeDiagram === "none" || activeDiagram === "ratio" || !model || !activeCombo) return;
 
     const bounds = getBounds(model.joints);
     const jointMap = new Map(model.joints.map((j) => [j.id, j]));
@@ -703,18 +728,21 @@ export function Viewport3D() {
       v3: "shear_v3",
       n: "axial_n",
       t: "torsion_t",
+      axial_mpa: "axial_mpa",
+      s11_min_mpa: "s11_min_mpa",
+      s11_max_mpa: "s11_max_mpa",
     } as const;
     const field = fieldMap[activeDiagram];
 
     let globalMax = 0;
     for (const mr of activeCombo.members) {
       for (const st of mr.stations) {
-        globalMax = Math.max(globalMax, Math.abs(st[field]));
+        globalMax = Math.max(globalMax, Math.abs(st[field] ?? 0));
       }
     }
     if (globalMax <= 1e-6) return;
 
-    const maxVisualH = Math.max(0.8, bounds.radius * 0.145 * diagramScale);
+    const maxVisualH = Math.max(0.8, bounds.radius * 0.145) * diagramScale;
     const memberPeaks: { pos: THREE.Vector3; val: number; abs: number }[] = [];
 
     for (let mi = 0; mi < model.members.length; mi++) {
@@ -722,7 +750,7 @@ export function Viewport3D() {
       const ja = jointMap.get(member.start_joint_id);
       const jb = jointMap.get(member.end_joint_id);
       const mr = activeCombo.members[mi];
-      if (!ja || !jb || !mr || mr.stations.length < 2) continue;
+      if (!ja || !jb || !mr || mr.stations.length < 2 || mr.stations.some(st => st[field] == null)) continue;
 
       const pA = new THREE.Vector3(ja.x, ja.y, ja.z);
       const pB = new THREE.Vector3(jb.x, jb.y, jb.z);
@@ -739,7 +767,7 @@ export function Viewport3D() {
 
       for (let i = 0; i < mr.stations.length; i++) {
         const st = mr.stations[i];
-        const val = st[field];
+        const val = st[field]!;
         const base = pA.clone().lerp(pB, st.rel_x);
         const tip = base.clone().addScaledVector(offsetDir, sign * (val / globalMax) * maxVisualH);
         borderPts.push(tip);
@@ -751,9 +779,15 @@ export function Viewport3D() {
 
         if (i > 0) {
           const prevSt = mr.stations[i - 1];
-          const prevVal = prevSt[field];
+          const prevVal = prevSt[field]!;
           const prevBase = pA.clone().lerp(pB, prevSt.rel_x);
           const prevTip = prevBase.clone().addScaledVector(offsetDir, sign * (prevVal / globalMax) * maxVisualH);
+          if (prevVal * val < 0) {
+            const zero = prevBase.clone().lerp(base, prevVal / (prevVal - val));
+            (prevVal > 0 ? posPositions : negPositions).push(...prevBase.toArray(), ...prevTip.toArray(), ...zero.toArray());
+            (val > 0 ? posPositions : negPositions).push(...zero.toArray(), ...tip.toArray(), ...base.toArray());
+            continue;
+          }
           const target = prevVal + val >= 0 ? posPositions : negPositions;
           // Two triangles forming quad strip
           target.push(
@@ -767,7 +801,7 @@ export function Viewport3D() {
         }
       }
 
-      if (posPositions.length > 0) {
+      if (fillDiagram && posPositions.length > 0) {
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.Float32BufferAttribute(posPositions, 3));
         const mat = new THREE.MeshBasicMaterial({
@@ -779,7 +813,7 @@ export function Viewport3D() {
         });
         diagramGroup.add(new THREE.Mesh(g, mat));
       }
-      if (negPositions.length > 0) {
+      if (fillDiagram && negPositions.length > 0) {
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.Float32BufferAttribute(negPositions, 3));
         const mat = new THREE.MeshBasicMaterial({
@@ -801,20 +835,20 @@ export function Viewport3D() {
       }
     }
 
-    // Billboard peak value callouts on top 10 highest-magnitude members
-    memberPeaks
+    // Billboard peak value callouts on top five highest-magnitude members
+    if (showPeaks) memberPeaks
       .sort((a, b) => b.abs - a.abs)
-      .slice(0, 10)
+      .slice(0, 5)
       .forEach((pk) => {
-        const txt = isMoment
+        const txt = activeDiagram.endsWith("_mpa") ? pk.val.toFixed(1) : isMoment
           ? formatMoment(pk.val, unitSystem, 1).replace(" kN·m", "")
           : formatForce(pk.val, unitSystem, 1).replace(" kN", "");
         const sp = makeLabelSprite(txt, pk.val >= 0 ? "#EFF6FF" : "#FFF7ED", pk.val >= 0 ? "#1D4ED8" : "#C2410C");
-        sp.scale.set(1.05, 0.42, 1);
+        sp.renderOrder = 11;
         sp.position.copy(pk.pos);
         diagramGroup.add(sp);
       });
-  }, [model, activeCombo, activeDiagram, diagramScale, unitSystem]);
+  }, [model, activeCombo, activeDiagram, diagramScale, unitSystem, fillDiagram, showPeaks]);
 
   // Smooth camera transition when switching preset or loading a model.
   useEffect(() => {
@@ -825,13 +859,14 @@ export function Viewport3D() {
     if (!persp || !ortho || !controls || !container || !model) return;
 
     const bounds = getBounds(model.joints);
-    const dist = bounds.radius * 2.55;
+    const aspect = container.clientWidth / Math.max(1, container.clientHeight);
+    const dist = bounds.radius * 2.85 / Math.min(1, aspect);
     const offset = presetOffset(cameraPreset, dist);
     const targetLook = bounds.center.clone();
     const targetPos = targetLook.clone().add(offset);
 
     if (cameraPreset !== "iso") {
-      const h = bounds.radius * 2.65;
+      const h = bounds.radius * 2.35 / Math.min(1, aspect);
       const asp = (container.clientWidth || 800) / (container.clientHeight || 600);
       ortho.top = h / 2;
       ortho.bottom = -h / 2;
@@ -850,7 +885,7 @@ export function Viewport3D() {
       targetPos,
       targetLook,
     };
-  }, [model, cameraPreset, cameraPresetSeq]);
+  }, [geometryKey, cameraPreset, cameraPresetSeq]);
 
   const handleDragOrbit = useCallback((dx: number, dy: number) => {
     const controls = controlsRef.current;
@@ -876,10 +911,10 @@ export function Viewport3D() {
       <div className="pointer-events-none absolute inset-0 cad-grid-bg opacity-45" />
 
       {/* Three.js WebGL2 Canvas */}
-      <div ref={containerRef} className="absolute inset-0" />
+      <div ref={containerRef} className="absolute inset-0" style={{ left: left ? 260 : 0, right: right ? 314 : 0, top: 58, bottom: 72 }} />
 
       {/* Top-Right Unity/Roblox-Style Corner 3D Axis Gizmo */}
-      <div className="absolute right-4 top-16 z-20">
+      <div className="absolute top-16 z-20 origin-top-right scale-[0.76] 2xl:scale-90" style={{ right: right ? 320 : 16 }}>
         <AxisGizmo
           right={basis.right}
           up={basis.up}
@@ -891,24 +926,11 @@ export function Viewport3D() {
         />
       </div>
 
-      {/* DCR Heatmap Legend (shown when heatmap active) */}
-      {showDcrHeatmap && sniReport && (
-        <div className="glass-panel absolute left-4 bottom-20 z-20 rounded-xl px-3 py-2 text-[11px] space-y-1">
-          <div className="font-semibold text-slate-800 tracking-wide">SNI 1729:2020 DCR</div>
-          <div className="flex items-center gap-2.5">
-            <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-sky-600 inline-block" /> &lt;0.50</span>
-            <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-emerald-600 inline-block" /> 0.50–0.85</span>
-            <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-amber-600 inline-block" /> 0.85–1.00</span>
-            <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-red-600 inline-block" /> &gt;1.00</span>
-          </div>
-        </div>
-      )}
-
       {/* Member/Joint hover tooltip */}
       {hoverTip && hoverTip.text && (
         <div
           className="pointer-events-none absolute z-30 rounded-lg bg-slate-900/92 px-2.5 py-1 text-[11px] font-mono font-medium text-white shadow-lg border border-slate-700/60"
-          style={{ left: hoverTip.x, top: hoverTip.y }}
+          style={{ left: hoverTip.x + (left ? 260 : 0), top: hoverTip.y + 58 }}
         >
           {hoverTip.text}
         </div>

@@ -164,7 +164,12 @@ pub fn generate_frame_from_grid(
         name: name.into(),
         grid,
         materials: vec![material],
-        sections: vec![column_section, beam_section],
+        // Both assignments can legitimately reference the same profile.
+        sections: if column_section == beam_section {
+            vec![column_section]
+        } else {
+            vec![column_section, beam_section]
+        },
         joints,
         members,
         load_patterns,

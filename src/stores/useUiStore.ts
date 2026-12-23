@@ -2,8 +2,8 @@ import { create } from "zustand";
 import type { UnitSystem } from "../types/structural";
 
 export type ScreenRoute = "hub" | "studio";
-export type NavMode = "model" | "analysis" | "sni";
-export type ActiveModal = "none" | "grid" | "material" | "section" | "loads";
+export type NavMode = "model" | "analysis" | "results";
+export type ActiveModal = "none" | "grid" | "material" | "section" | "loads" | "combinations";
 
 interface ToastMessage {
   id: number;

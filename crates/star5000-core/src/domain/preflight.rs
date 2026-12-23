@@ -322,6 +322,18 @@ pub fn run_preflight(model: &StructuralModel) -> DiagnosticReport {
         });
     } else {
         for combo in &model.combinations {
+            let mut used = HashSet::new();
+            if !combo.factors.iter().any(|(_, v)| *v != 0.0)
+                || combo.factors.iter().any(|(id, _)| !used.insert(id))
+            {
+                issues.push(DiagnosticIssue {
+                    code: DiagnosticCode::InvalidLoad,
+                    severity: DiagnosticSeverity::Error,
+                    message: format!("Combination '{}' needs distinct patterns and a nonzero factor.", combo.name),
+                    recovery_hint: None,
+                    affected_ids: vec![combo.id.clone()],
+                });
+            }
             for (pat_id, factor) in &combo.factors {
                 if !pat_set.contains(pat_id.as_str()) || !factor.is_finite() {
                     issues.push(DiagnosticIssue {

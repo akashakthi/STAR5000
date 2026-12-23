@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { CameraPreset, ProjectionMode } from "../types/structural";
 
-export type DiagramType = "none" | "m3" | "m2" | "v2" | "v3" | "n" | "t";
+export type DiagramType = "none" | "m3" | "m2" | "v2" | "v3" | "n" | "t" | "axial_mpa" | "s11_min_mpa" | "s11_max_mpa" | "ratio";
 
 interface ViewportState {
   cameraPreset: CameraPreset;
@@ -12,8 +12,9 @@ interface ViewportState {
   showSupports: boolean;
   showLoads: boolean;
   showLabels: boolean;
+  showPeaks: boolean;
+  fillDiagram: boolean;
   showDeformed: boolean;
-  showDcrHeatmap: boolean;
   activeDiagram: DiagramType;
   diagramScale: number;
   deformScale: number;
@@ -34,8 +35,9 @@ interface ViewportState {
       | "showSupports"
       | "showLoads"
       | "showLabels"
+      | "showPeaks"
+      | "fillDiagram"
       | "showDeformed"
-      | "showDcrHeatmap"
       | "animateDeform"
       | "leftPanelOpen"
       | "rightPanelOpen",
@@ -43,7 +45,6 @@ interface ViewportState {
   setDeformScale: (v: number) => void;
   setActiveComboIndex: (idx: number) => void;
   setShowDeformed: (v: boolean) => void;
-  setShowDcrHeatmap: (v: boolean) => void;
 }
 
 export const useViewportStore = create<ViewportState>((set) => ({
@@ -53,10 +54,11 @@ export const useViewportStore = create<ViewportState>((set) => ({
   splitView: false,
   showExtruded: true,
   showSupports: true,
-  showLoads: true,
+  showLoads: false,
   showLabels: false,
+  showPeaks: true,
+  fillDiagram: true,
   showDeformed: false,
-  showDcrHeatmap: false,
   activeDiagram: "none",
   diagramScale: 1.0,
   deformScale: 24,
@@ -88,5 +90,4 @@ export const useViewportStore = create<ViewportState>((set) => ({
   setDeformScale: (v) => set({ deformScale: v }),
   setActiveComboIndex: (idx) => set({ activeComboIndex: idx }),
   setShowDeformed: (v) => set({ showDeformed: v }),
-  setShowDcrHeatmap: (v) => set({ showDcrHeatmap: v }),
 }));

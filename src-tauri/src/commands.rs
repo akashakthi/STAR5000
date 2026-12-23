@@ -7,7 +7,6 @@ use star5000_core::domain::model::{
     SectionShape, SteelMaterial, SteelSection, StructuralModel,
 };
 use star5000_core::domain::preflight::{run_preflight, DiagnosticReport};
-use star5000_core::domain::sni1729::{run_sni_design, DesignOptions, SniDesignReport};
 use star5000_core::domain::solver::{run_analysis, AnalysisResults};
 use star5000_core::io::export_s2k;
 
@@ -138,15 +137,6 @@ pub fn solver_run_analysis(model: StructuralModel) -> Result<AnalysisResults, Ap
 }
 
 #[tauri::command]
-pub fn design_run_sni(
-    model: StructuralModel,
-    analysis: AnalysisResults,
-    options: DesignOptions,
-) -> SniDesignReport {
-    run_sni_design(&model, &analysis, &options)
-}
-
-#[tauri::command]
 pub fn s2k_export_file(path: String, model: StructuralModel) -> Result<SaveResult, AppError> {
     let bytes = star5_repo::write_s2k(&path, &model)?;
     Ok(SaveResult { path, bytes })
@@ -243,9 +233,8 @@ pub fn report_export_xlsx(
     path: String,
     model: StructuralModel,
     analysis: AnalysisResults,
-    sni: SniDesignReport,
 ) -> Result<SaveResult, AppError> {
-    let bytes = report_exporter::export_xlsx(&path, &model, &analysis, &sni)?;
+    let bytes = report_exporter::export_xlsx(&path, &model, &analysis)?;
     Ok(SaveResult { path, bytes })
 }
 
@@ -253,9 +242,31 @@ pub fn report_export_xlsx(
 pub fn report_export_pdf(
     path: String,
     model: StructuralModel,
-    analysis: AnalysisResults,
-    sni: SniDesignReport,
 ) -> Result<SaveResult, AppError> {
-    let bytes = report_exporter::export_pdf(&path, &model, &analysis, &sni)?;
+    // Recompute from one project snapshot. Do not round-trip multi-MB station data via WebView.
+    let analysis = run_analysis(&model)?;
+    let bytes = report_exporter::export_pdf(&path, &model, &analysis)?;
     Ok(SaveResult { path, bytes })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pdf_command_uses_project_snapshot_and_signed_factors() {
+        let mut model = template_4story_reference();
+        model.combinations[0].name = "Service (wind)".into();
+        model.combinations[0].factors = vec![("DEAD".into(), 1.0), ("WX".into(), -0.6)];
+        let path = std::env::temp_dir().join(format!("star5000-report-{}.pdf", std::process::id()));
+        let saved = report_export_pdf(path.to_string_lossy().into_owned(), model).unwrap();
+        let data = std::fs::read(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(saved.bytes, data.len());
+        let pdf = String::from_utf8_lossy(&data);
+        assert!(pdf.contains(r"Service \(wind\)"));
+        assert!(pdf.contains("1 x DEAD - 0.6 x WX"));
+        assert!(pdf.contains("S11 max"));
+        assert!(!pdf.contains("DCR"));
+    }
 }

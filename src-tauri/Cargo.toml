@@ -3,7 +3,10 @@ name = "star5000"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "STAR5000 — 3D Steel Frame Analysis & SNI 1729:2020 Design Studio"
+description = "STAR5000 — 3D Steel Frame Analysis | Forces & Stresses"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
 
 [lib]
 name = "star5000_lib"

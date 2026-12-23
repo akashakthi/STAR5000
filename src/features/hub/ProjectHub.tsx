@@ -61,8 +61,8 @@ const SHOWCASE_PROJECTS = [
     file: "Portal_1Story_UAS.star5",
     image: "/renders/1story_portal.jpg",
     spec: "6×5×4 m · H 200 / WF 300 · BJ 41",
-    badge: "SAFE · 0.70" as const,
-    tone: "safe" as const,
+    badge: "UAS" as const,
+    tone: "info" as const,
   },
   {
     id: "warehouse_2bay",
@@ -136,7 +136,7 @@ export function ProjectHub() {
             <div>
               <div className="text-[15px] font-bold tracking-tight text-white">STAR5000</div>
               <div className="text-[10px] font-medium uppercase tracking-[0.12em] text-slate-400">
-                SNI 1729:2020 Studio
+                Steel Frame Studio
               </div>
             </div>
           </div>
@@ -177,8 +177,8 @@ export function ProjectHub() {
                 <span className="font-mono text-slate-200">6-DOF LU</span>
               </div>
               <div className="flex items-center justify-between">
-                <span>Design Code</span>
-                <span className="font-mono text-slate-200">SNI 1729:2020</span>
+                <span>Stresses</span>
+                <span className="font-mono text-slate-200">S11 · MPa</span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Interchange</span>
@@ -259,7 +259,7 @@ export function ProjectHub() {
           {/* Featured / Recent 3D Steel Projects */}
           <section className="space-y-3">
             <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-              Verified Starter Models
+              Starter Models
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {SHOWCASE_PROJECTS.map((proj) => (

@@ -28,11 +28,11 @@ interface HandleDef {
 
 const HANDLES: HandleDef[] = [
   { id: "px", label: "X", dir: { x: 1, y: 0, z: 0 }, color: "#EF4444", preset: "side_x", isPos: true },
-  { id: "nx", label: "-X", dir: { x: -1, y: 0, z: 0 }, color: "#EF4444", preset: "side_x", isPos: false },
+  { id: "nx", label: "-X", dir: { x: -1, y: 0, z: 0 }, color: "#EF4444", preset: "back_x", isPos: false },
   { id: "py", label: "Y", dir: { x: 0, y: 1, z: 0 }, color: "#22C55E", preset: "side_y", isPos: true },
   { id: "ny", label: "-Y", dir: { x: 0, y: -1, z: 0 }, color: "#22C55E", preset: "front", isPos: false },
   { id: "pz", label: "Z", dir: { x: 0, y: 0, z: 1 }, color: "#3B82F6", preset: "top", isPos: true },
-  { id: "nz", label: "-Z", dir: { x: 0, y: 0, z: -1 }, color: "#3B82F6", preset: "top", isPos: false },
+  { id: "nz", label: "-Z", dir: { x: 0, y: 0, z: -1 }, color: "#3B82F6", preset: "bottom", isPos: false },
 ];
 
 const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -52,7 +52,7 @@ export function AxisGizmo({
   onToggleProjection,
   onDragOrbit,
 }: AxisGizmoProps) {
-  const dragRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; moved: boolean; preset?: CameraPreset } | null>(null);
 
   const cx = 56;
   const cy = 54;
@@ -88,19 +88,23 @@ export function AxisGizmo({
         viewBox="0 0 112 104"
         className="cursor-grab active:cursor-grabbing touch-none"
         onPointerDown={(e) => {
-          dragRef.current = { x: e.clientX, y: e.clientY, moved: false };
+          const preset = (e.target as Element).closest("g")?.getAttribute("data-preset") as CameraPreset | null;
+          dragRef.current = { x: e.clientX, y: e.clientY, moved: false, preset: preset ?? undefined };
           (e.currentTarget as Element).setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
           if (!dragRef.current) return;
           const dx = e.clientX - dragRef.current.x;
           const dy = e.clientY - dragRef.current.y;
-          if (Math.hypot(dx, dy) > 2) dragRef.current.moved = true;
+          if (!dragRef.current.moved && Math.hypot(dx, dy) < 4) return;
+          dragRef.current.moved = true;
           dragRef.current.x = e.clientX;
           dragRef.current.y = e.clientY;
           onDragOrbit(dx, dy);
         }}
+        onPointerCancel={() => { dragRef.current = null; }}
         onPointerUp={() => {
+          if (dragRef.current?.preset && !dragRef.current.moved) onSelectPreset(dragRef.current.preset);
           dragRef.current = null;
         }}
       >
@@ -123,10 +127,7 @@ export function AxisGizmo({
               key={h.id}
               opacity={opacity}
               className="cursor-pointer"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!dragRef.current?.moved) onSelectPreset(h.preset);
-              }}
+              data-preset={h.preset}
             >
               <line
                 x1={cx}

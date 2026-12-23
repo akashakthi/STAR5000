@@ -1,3 +1,5 @@
+> **Current workflow** — See [the feature audit](UX_AUDIT.md) for the revised scope. References below to the SNI design step and DCR reports describe the earlier design. The active desktop workflow now ends at Show Forces/Stresses and supports editable linear combinations.
+
 # STAR5000 — Design System & Motion Specification
 
 **Theme:** Single Light Clean Technical Studio *(v1.0)*  

@@ -4,7 +4,6 @@ import type {
   AnalysisResults,
   AppError,
   DiagnosticReport,
-  SniDesignReport,
 } from "../types/structural";
 import { useModelStore } from "./useModelStore";
 import { useUiStore } from "./useUiStore";
@@ -13,7 +12,6 @@ import { useViewportStore } from "./useViewportStore";
 interface ResultsState {
   preflight: DiagnosticReport | null;
   analysis: AnalysisResults | null;
-  sniReport: SniDesignReport | null;
   analyzedRevision: number | null;
   isSolving: boolean;
   error: AppError | null;
@@ -26,7 +24,6 @@ interface ResultsState {
 export const useResultsStore = create<ResultsState>((set) => ({
   preflight: null,
   analysis: null,
-  sniReport: null,
   analyzedRevision: null,
   isSolving: false,
   error: null,
@@ -35,7 +32,6 @@ export const useResultsStore = create<ResultsState>((set) => ({
     set({
       preflight: null,
       analysis: null,
-      sniReport: null,
       analyzedRevision: null,
       error: null,
     }),
@@ -44,11 +40,13 @@ export const useResultsStore = create<ResultsState>((set) => ({
 
   runFullAnalysis: async () => {
     const { model, modelRevision } = useModelStore.getState();
-    if (!model) return false;
+    if (!model || useResultsStore.getState().isSolving) return false;
+    const outdated = () => useModelStore.getState().modelRevision !== modelRevision;
 
     set({ isSolving: true, error: null });
     try {
       const preflight = await tauriClient.runPreflight(model);
+      if (outdated()) return false;
       set({ preflight });
 
       if (!preflight.is_valid) {
@@ -66,8 +64,8 @@ export const useResultsStore = create<ResultsState>((set) => ({
       }
 
       const analysis = await tauriClient.runAnalysis(model);
-      const sniReport = await tauriClient.runSniDesign(model, analysis);
 
+      if (outdated()) return false;
       const safeComboIdx = Math.min(
         useViewportStore.getState().activeComboIndex,
         Math.max(0, analysis.combos.length - 1),
@@ -76,7 +74,6 @@ export const useResultsStore = create<ResultsState>((set) => ({
 
       set({
         analysis,
-        sniReport,
         analyzedRevision: modelRevision,
         isSolving: false,
         error: null,
@@ -85,11 +82,12 @@ export const useResultsStore = create<ResultsState>((set) => ({
       useUiStore
         .getState()
         .showToast(
-          `Solved in ${analysis.solve_time_ms.toFixed(2)} ms · Max DCR ${sniReport.max_dcr.toFixed(2)}`,
+          `Solved ${analysis.combos.length} combinations in ${analysis.solve_time_ms.toFixed(2)} ms`,
           "success",
         );
       return true;
     } catch (err) {
+      if (outdated()) return false;
       const parsed =
         typeof err === "object" && err !== null && "message" in err
           ? (err as AppError)
@@ -101,6 +99,29 @@ export const useResultsStore = create<ResultsState>((set) => ({
             };
       set({ isSolving: false, error: parsed });
       return false;
+    } finally {
+      set({ isSolving: false });
     }
   },
 }));
+
+// Never display or export results for a previous model revision.
+useModelStore.subscribe((state, previous) => {
+  if (state.modelRevision === previous.modelRevision) return;
+  const results = useResultsStore.getState();
+  const viewport = useViewportStore.getState();
+  const ui = useUiStore.getState();
+  if (results.analysis || results.isSolving) {
+    ui.showToast("Model changed · Run Analysis to refresh results");
+  }
+  results.clearResults();
+  ui.setNavMode("model");
+  ui.setTableDrawerOpen(false);
+  const combos = state.model?.combinations ?? [];
+  const active = previous.model?.combinations[viewport.activeComboIndex]?.id;
+  const index = combos.findIndex((c) => c.id === active);
+  useViewportStore.setState({
+    activeDiagram: "none", animateDeform: false, showDeformed: false,
+    activeComboIndex: index < 0 ? Math.min(1, Math.max(0, combos.length - 1)) : index,
+  });
+});

@@ -16,6 +16,7 @@ export function computeLocalAxes(
   if (Math.abs(e1.z) >= 1.0 - 1e-6) {
     e3_0 = new THREE.Vector3(0, 1, 0);
     e2_0 = new THREE.Vector3().crossVectors(e3_0, e1).normalize();
+    e3_0.crossVectors(e1, e2_0).normalize();
   } else {
     const zUp = new THREE.Vector3(0, 0, 1);
     e3_0 = new THREE.Vector3().crossVectors(e1, zUp).normalize();
@@ -29,11 +30,13 @@ export function computeLocalAxes(
   return { e1, e2, e3, length };
 }
 
-/**
- * Creates a centered 2D cross-section `THREE.Shape` in local `(x = e3, y = e2)` coordinates
- * so extruding along `+Z` (then orienting `+Z -> e1`, `+Y -> e2`, `+X -> e3`) renders exact
- * structural profiles matching the Rust 6-DOF DSM solver orientation.
- */
+/** Local shape X is -e3. This makes X × Y = e1, the extrusion axis.
+ * A reflected basis cannot be converted to a rotation quaternion. */
+export function memberRotation(e1: THREE.Vector3, e2: THREE.Vector3, e3: THREE.Vector3) {
+  const basis = new THREE.Matrix4().makeBasis(e3.clone().negate(), e2, e1);
+  return new THREE.Quaternion().setFromRotationMatrix(basis).normalize();
+}
+
 export function createSectionShape(shape: SectionShape): THREE.Shape {
   const s = new THREE.Shape();
   switch (shape.kind) {

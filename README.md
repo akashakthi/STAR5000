@@ -1,16 +1,18 @@
-# STAR5000 — 3D Steel Frame Analysis & SNI 1729:2020 Design Studio
+# STAR5000 — 3D Steel Frame Analysis | Forces & Stresses
 
 <p align="center">
   <img src="https://img.shields.io/badge/Rust-1.80%2B-orange?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.80+" />
   <img src="https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
   <img src="https://img.shields.io/badge/React-19%20%2B%20TypeScript-3178C6?style=flat-square&logo=react&logoColor=white" alt="React 19 + TypeScript" />
   <img src="https://img.shields.io/badge/Three.js-WebGL2-000000?style=flat-square&logo=threedotjs&logoColor=white" alt="Three.js WebGL2" />
-  <img src="https://img.shields.io/badge/Standard-SNI%201729%3A2020%20DFBK-1D4ED8?style=flat-square" alt="SNI 1729:2020 DFBK" />
-  <img src="https://img.shields.io/badge/Tests-14%2F14%20passing-15803D?style=flat-square" alt="14/14 tests passing" />
+
+
   <img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License" />
 </p>
 
-**STAR5000** is an offline-first Windows desktop structural engineering application built with a pure Rust **6-DOF 3D Direct Stiffness Method (DSM)** and **SNI 1729:2020 (DFBK / LRFD)** design engine paired with an interactive **Three.js** 3D CAD workspace. Inspired by SAP2000's mechanics-first workflow and modern light technical studio ergonomics, STAR5000 enables civil engineering students and instructors to model 1-story to N-story steel moment frames, inspect live deformed shapes and internal force diagrams, cross-validate models via lossless `.s2k` interchange, and generate audit-ready `.xlsx` and `.pdf` calculation reports — all from a single standalone Windows executable with zero external runtime dependencies.
+**STAR5000** is a Windows steel frame analysis workspace. It combines a Rust 6-DOF solver with an interactive Three.js viewport. Inspect displacements, reactions, member forces and normal stresses for each linear combination. The desktop workflow ends at elastic analysis. The older design module remains isolated in the core crate for historical tests.
+
+[User guide](docs/USER_GUIDE.md) · [Feature audit](docs/UX_AUDIT.md) · [Offline prototype](docs/STAR5000-Prototype.html)
 
 ---
 
@@ -32,30 +34,27 @@
 - Automatic global equilibrium verification (`ΣF = ΣR`, tolerance `< 0.01%`) reported on every combination, plus Hermite cubic internal station evaluation (`forces.rs`, `equilibrium.rs`).
 - Strictly SI-canonical (`N`, `m`, `Pa`, `rad`) inside `domain/` to eliminate mixed-unit calculation errors.
 
-### SNI 1729:2020 (DFBK / LRFD) Design Engine
-- **Flexure (`flexure.rs`):** Chapters F2, F3, F6, F7, F8, and F10 including all three lateral-torsional buckling (LTB) zones (`Lp`, `Lr`, yielding, inelastic LTB, elastic LTB).
-- **Shear (`shear.rs`):** Chapter G2 for compact and slender webs with automatic `φv` and `Cv1` evaluation.
-- **Compression (`compression.rs`):** Chapter E3 flexural buckling (`Fe`, `Fcr`, `φPn`) with governing slenderness ratio `KL/r`.
-- **Interaction (`interaction.rs`):** Chapters H1-1a / H1-1b combined axial + biaxial bending with Appendix 8 second-order `B1` / `B2` amplification factors.
-- **Serviceability (`serviceability.rs`):** Beam deflection check (`L/240`) and inter-story drift check (`H/400`).
-- **Transparent Audit Trail:** Every member design result emits structured `CalculationStep` records displaying exact clauses, formulas, substitutions, and SAFE / NEAR LIMIT / FAIL status.
+### Load combinations and elastic stresses
+- Add, duplicate and edit named linear combinations with signed factors per load pattern.
+- Display signed axial stress and extreme normal stresses S11 at sampled stations in MPa. Combined stress is unavailable for channels and angles.
+- Edits clear previous results. Run Analysis to refresh diagrams and enable report export.
 
 ### Interactive 3D CAD Studio (`src/engine3d/`)
 - Real-time extruded 3D steel cross-sections (`WF/I`, `H-Beam`, `RHS/SHS`, `CHS`, `C`, `L`) color-coded by structural role.
 - **Corner 3D Axis Gizmo** (Unity/Roblox-style): clickable `+X` (Side X / Y-Z), `+Y` (Side Y / X-Z), and `+Z` (Top / X-Y) handles, `Persp ⇄ Ortho` toggle, and hold-and-drag free manual orbit.
 - **Split Orthographic 2-Pane View** for simultaneous 3D and orthographic inspection.
-- Animated Hermite deformed shape, filled 3D internal force ribbons (`M3-3`, `M2-2`, `V2-2`, `V3-3`, `N`, `T`), DCR heatmap overlay, and collapsible tabular results drawer.
+- Animated Hermite deformed shape, filled 3D internal force ribbons (`M3-3`, `M2-2`, `V2-2`, `V3-3`, `N`, `T`), normal stress plots, and collapsible tabular results drawer.
 
 ### Guided Anti-Confusion UX
 - **Project Hub** with 5 instant starter templates (`4-Story Reference`, `1-Story UAS Portal`, `2-Bay Warehouse`, `2D Moment Portal`, `Blank Grid`).
-- **5-Step Guided Workflow Stepper** (`1 Grid` → `2 Sections` → `3 Loads` → `4 Analyze` → `5 SNI Check`) paired with an inline Property Inspector.
+- **5-Step Guided Workflow Stepper** (`1 Grid` → `2 Sections` → `3 Loads` → `4 Analyze` → `5 Show Forces/Stresses`) paired with an inline Property Inspector.
 - **Pre-Flight Diagnostics** (`preflight.rs`) detecting missing restraints, zero-length members, disconnected subframes, duplicate IDs, and invalid references — with 1-click auto-fix for missing base supports.
-- **50-Step Immutable Undo/Redo** (`Ctrl+Z` / `Ctrl+Y`) with automatic `OUTDATED` stale-result badges on edits, plus instant unit switching (`kN, m, C` ↔ `N, mm, C`).
+- **50-Step Immutable Undo/Redo** (`Ctrl+Z` / `Ctrl+Y`) with automatic clearing of outdated results on edits, plus instant unit switching (`kN, m, C` ↔ `N, mm, C`).
 
 ### Interchange & Native Reporting
 - **`.star5` Project Format:** Portable self-contained JSON with atomic `.tmp` → `rename` writes (`star5_repo.rs`).
-- **SAP2000 v25 `.s2k` Interchange:** Lossless bidirectional text export/import across 13 core SAP2000 tables (`s2k.rs`).
-- **Excel `.xlsx` Workbook:** Styled 5-sheet OOXML report via `rust_xlsxwriter` (`Executive Summary`, `SNI 1729:2020 Design`, `Force Envelope`, `Joint Displacements`, `Support Reactions`).
+- **SAP2000 v25 `.s2k` Interchange:** Supported-subset text export/import across 13 core SAP2000 tables (`s2k.rs`).
+- **Excel `.xlsx` Workbook:** Styled 5-sheet OOXML report via `rust_xlsxwriter` (`Executive Summary`, `Forces and Stresses`, `Force Envelope`, `Joint Displacements`, `Support Reactions`).
 - **PDF `.pdf` Report:** Zero-dependency multi-page A4 `%PDF-1.4` calculation report generated directly in Rust (`report_exporter.rs`).
 
 ---
@@ -86,7 +85,7 @@ flowchart TB
             MODEL["Domain Model ('grid, material, section, load, templates')"]
             PRE["Pre-Flight ('preflight.rs')"]
             SOLV["6-DOF DSM Solver ('nalgebra LU, FEQ, equilibrium')"]
-            SNI["SNI 1729:2020 ('Ch. E3, F2–F10, G2, H1-1, B1/B2, drift')"]
+            STRESS["Elastic normal stress at member stations"]
             S2K["Pure String IO ('.star5 JSON & SAP2000 .s2k')"]
         end
         CMD --> ADP
@@ -164,7 +163,7 @@ npm.cmd run tauri -- build
 
 | Shortcut | Action |
 | :--- | :--- |
-| `F5` | Run 6-DOF Analysis & SNI 1729:2020 Check |
+| `F5` | Run 6-DOF Analysis |
 | `Ctrl + S` | Save active project (`.star5`) |
 | `Ctrl + Z` | Undo last structural edit (50-step snapshot buffer) |
 | `Ctrl + Y` / `Ctrl + Shift + Z` | Redo |
@@ -256,7 +255,7 @@ Developed as the Final Replacement Assignment (*Tugas Pengganti UAS*) for **Stee
 
 - **Lecturer:** Muhamad Rusli Ahyar, ST., M.Eng.
 - **Submission Target:** January 22, 2027
-- **Primary Design Code:** SNI 1729:2020 (*Spesifikasi untuk Bangunan Gedung Baja Struktural*)
+- **Scope** — Linear elastic analysis. No design or safety certification.
 
 ---
 

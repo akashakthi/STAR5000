@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "STAR5000 — 3D Steel Frame Analysis & SNI 1729:2020 Studio",
+        "title": "STAR5000 — 3D Steel Frame Analysis | Forces & Stresses",
         "width": 1440,
         "height": 900,
         "minWidth": 1180,

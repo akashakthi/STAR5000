@@ -383,7 +383,7 @@ pub fn run_analysis(model: &StructuralModel) -> Result<AnalysisResults, SolverEr
                 &member.id,
                 &pm.axes,
                 pm.e_pa,
-                &sec.props,
+                sec,
                 &d_local,
                 &f_local,
                 &member_segments[pm.index],

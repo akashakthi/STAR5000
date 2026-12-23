@@ -2,11 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   AnalysisResults,
-  DesignOptions,
   DiagnosticReport,
   SectionProperties,
   SectionShape,
-  SniDesignReport,
   SteelMaterial,
   SteelSection,
   StructuralModel,
@@ -79,19 +77,6 @@ export const tauriClient = {
     return invoke<AnalysisResults>("solver_run_analysis", { model });
   },
 
-  async runSniDesign(
-    model: StructuralModel,
-    analysis: AnalysisResults,
-    options: DesignOptions = {
-      cb_override: null,
-      k_override: null,
-      include_b2_amplification: true,
-    },
-  ): Promise<SniDesignReport> {
-    assertTauri();
-    return invoke<SniDesignReport>("design_run_sni", { model, analysis, options });
-  },
-
   async exportS2kDialog(model: StructuralModel): Promise<SaveResult | null> {
     assertTauri();
     const target = await save({
@@ -139,7 +124,6 @@ export const tauriClient = {
   async exportExcelDialog(
     model: StructuralModel,
     analysis: AnalysisResults,
-    sni: SniDesignReport,
   ): Promise<SaveResult | null> {
     assertTauri();
     const target = await save({
@@ -147,20 +131,18 @@ export const tauriClient = {
       filters: [{ name: "Excel Workbook", extensions: ["xlsx"] }],
     });
     if (!target) return null;
-    return invoke<SaveResult>("report_export_xlsx", { path: target, model, analysis, sni });
+    return invoke<SaveResult>("report_export_xlsx", { path: target, model, analysis });
   },
 
   async exportPdfDialog(
     model: StructuralModel,
-    analysis: AnalysisResults,
-    sni: SniDesignReport,
   ): Promise<SaveResult | null> {
     assertTauri();
     const target = await save({
-      defaultPath: `${model.name || "STAR5000"}_Report.pdf`,
+      defaultPath: `${model.name.replace(/[<>:"/\\|?*]/g, "_") || "STAR5000"}_Report.pdf`,
       filters: [{ name: "PDF Calculation Report", extensions: ["pdf"] }],
     });
     if (!target) return null;
-    return invoke<SaveResult>("report_export_pdf", { path: target, model, analysis, sni });
+    return invoke<SaveResult>("report_export_pdf", { path: target, model });
   },
 };

@@ -41,7 +41,8 @@ impl LocalAxes {
         let (e2_0, e3_0) = if e1.z.abs() >= 1.0 - 1.0e-6 {
             let e3_0 = Vector3::new(0.0, 1.0, 0.0);
             let e2_0 = e3_0.cross(&e1).normalize();
-            (e2_0, e3_0)
+            // Project the reference vector onto the section plane for nearly vertical members.
+            (e2_0, e1.cross(&e2_0).normalize())
         } else {
             let z_up = Vector3::new(0.0, 0.0, 1.0);
             let e3_0 = e1.cross(&z_up).normalize();

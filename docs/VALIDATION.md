@@ -1,3 +1,5 @@
+> **Current workflow** — See [the feature audit](UX_AUDIT.md) for the revised scope. References below to the SNI design step and DCR reports describe the earlier design. The active desktop workflow now ends at Show Forces/Stresses and supports editable linear combinations.
+
 # STAR5000 — Testing & Validation Report
 
 **Product:** STAR5000 — *3D Steel Frame Analysis & SNI 1729:2020 Design Studio*  

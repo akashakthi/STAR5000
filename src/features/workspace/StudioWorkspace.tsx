@@ -20,7 +20,8 @@ import {
   Play,
   Redo2,
   Save,
-  ShieldCheck,
+  ChartSpline,
+  ListPlus,
   Table2,
   Tag,
   Undo2,
@@ -31,13 +32,11 @@ import { BrandEmblem } from "../../components/BrandEmblem";
 import { SteelSectionIcon } from "../../components/SteelSectionIcon";
 import {
   Button,
-  DcrMeter,
-  StatusBadge,
   ToggleSwitch,
-  dcrStatusLabel,
-  dcrStatusToTone,
 } from "../../components/UiPrimitives";
 import { Viewport3D } from "../../engine3d/Viewport3D";
+import { CombinationsModal } from "../modals/CombinationsModal";
+import { DiagramControls, StressSummary } from "../results/DiagramControls";
 import { GridModal } from "../modals/GridModal";
 import { LoadsModal } from "../modals/LoadsModal";
 import { MaterialModal } from "../modals/MaterialModal";
@@ -47,14 +46,13 @@ import { SplitOrthoView } from "./SplitOrthoView";
 import { useModelStore } from "../../stores/useModelStore";
 import { useResultsStore } from "../../stores/useResultsStore";
 import { useUiStore } from "../../stores/useUiStore";
-import { useViewportStore, type DiagramType } from "../../stores/useViewportStore";
+import { useViewportStore } from "../../stores/useViewportStore";
 import type { CameraPreset } from "../../types/structural";
 import {
   formatDispMm,
   formatForce,
   formatLength,
   formatLineLoad,
-  formatMoment,
   formatStressMpa,
   unitLabel,
 } from "../../utils/units";
@@ -71,7 +69,6 @@ export function StudioWorkspace() {
   const model = useModelStore((s) => s.model);
   const filePath = useModelStore((s) => s.filePath);
   const isDirty = useModelStore((s) => s.isDirty);
-  const modelRevision = useModelStore((s) => s.modelRevision);
   const pastLen = useModelStore((s) => s.past.length);
   const futureLen = useModelStore((s) => s.future.length);
   const selectedMemberId = useModelStore((s) => s.selectedMemberId);
@@ -80,15 +77,12 @@ export function StudioWorkspace() {
   const selectMember = useModelStore((s) => s.selectMember);
   const clearSelection = useModelStore((s) => s.clearSelection);
   const updateMemberSection = useModelStore((s) => s.updateMemberSection);
-  const updateMemberLb = useModelStore((s) => s.updateMemberLb);
   const updateJointRestraint = useModelStore((s) => s.updateJointRestraint);
   const autoFixBaseSupports = useModelStore((s) => s.autoFixBaseSupports);
   const undo = useModelStore((s) => s.undo);
   const redo = useModelStore((s) => s.redo);
 
   const analysis = useResultsStore((s) => s.analysis);
-  const sniReport = useResultsStore((s) => s.sniReport);
-  const analyzedRevision = useResultsStore((s) => s.analyzedRevision);
   const isSolving = useResultsStore((s) => s.isSolving);
   const error = useResultsStore((s) => s.error);
   const dismissError = useResultsStore((s) => s.dismissError);
@@ -114,9 +108,7 @@ export function StudioWorkspace() {
   const showLoads = useViewportStore((s) => s.showLoads);
   const showLabels = useViewportStore((s) => s.showLabels);
   const showDeformed = useViewportStore((s) => s.showDeformed);
-  const showDcrHeatmap = useViewportStore((s) => s.showDcrHeatmap);
   const activeDiagram = useViewportStore((s) => s.activeDiagram);
-  const diagramScale = useViewportStore((s) => s.diagramScale);
   const deformScale = useViewportStore((s) => s.deformScale);
   const animateDeform = useViewportStore((s) => s.animateDeform);
   const activeComboIndex = useViewportStore((s) => s.activeComboIndex);
@@ -125,14 +117,11 @@ export function StudioWorkspace() {
   const setCameraPreset = useViewportStore((s) => s.setCameraPreset);
   const setSplitView = useViewportStore((s) => s.setSplitView);
   const setActiveDiagram = useViewportStore((s) => s.setActiveDiagram);
-  const setDiagramScale = useViewportStore((s) => s.setDiagramScale);
   const toggleFlag = useViewportStore((s) => s.toggleFlag);
   const setDeformScale = useViewportStore((s) => s.setDeformScale);
   const setActiveComboIndex = useViewportStore((s) => s.setActiveComboIndex);
   const setShowDeformed = useViewportStore((s) => s.setShowDeformed);
-  const setShowDcrHeatmap = useViewportStore((s) => s.setShowDcrHeatmap);
 
-  const isStale = analysis !== null && analyzedRevision !== modelRevision;
   const activeCombo = analysis?.combos[activeComboIndex] ?? null;
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
@@ -143,18 +132,19 @@ export function StudioWorkspace() {
   const selectedMemberMat = selectedMember
     ? model?.materials.find((m) => m.id === selectedMember.material_id) ?? null
     : null;
-  const selectedMemberDesign = selectedMember
-    ? sniReport?.members.find((d) => d.member_id === selectedMember.id) ?? null
-    : null;
+  const memberResult = activeCombo?.members.find((m) => m.member_id === selectedMemberId);
   const selectedJoint = model?.joints.find((j) => j.id === selectedJointId) ?? null;
 
-  const handleRun = async () => {
-    const ok = await runFullAnalysis();
-    if (ok && navMode === "model") {
-      setShowDeformed(true);
-      setNavMode("analysis");
-    }
+  const showResults = async (mode: "results" | "analysis", rerun = false) => {
+    if ((rerun || !analysis) && !(await runFullAnalysis())) return;
+    setNavMode(mode);
+    setSplitView(false);
+    useViewportStore.setState({
+      showDeformed: mode === "analysis", activeDiagram: mode === "results" ? "m3" : "none",
+      rightPanelOpen: true, showLoads: false,
+    });
   };
+  const handleRun = () => showResults("analysis", true);
 
   const handleSave = async () => {
     if (!model) return;
@@ -164,7 +154,7 @@ export function StudioWorkspace() {
       markSaved(res.path);
       showToast(`Saved ${res.path.split(/[\\/]/).pop()}`, "success");
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(err && typeof err === "object" && "message" in err ? String(err.message) : String(err), "error");
     }
   };
 
@@ -176,37 +166,38 @@ export function StudioWorkspace() {
       if (!res) return;
       showToast("Exported SAP2000 .s2k file", "success");
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(err && typeof err === "object" && "message" in err ? String(err.message) : String(err), "error");
     }
   };
 
   const handleExportXlsx = async () => {
-    if (!model || !analysis || !sniReport) return;
+    if (!model || !analysis) return;
     setExportMenuOpen(false);
     try {
-      const res = await tauriClient.exportExcelDialog(model, analysis, sniReport);
+      const res = await tauriClient.exportExcelDialog(model, analysis);
       if (!res) return;
       showToast("Exported Excel workbook (.xlsx)", "success");
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(err && typeof err === "object" && "message" in err ? String(err.message) : String(err), "error");
     }
   };
 
   const handleExportPdf = async () => {
-    if (!model || !analysis || !sniReport) return;
+    if (!model || !analysis) return;
     setExportMenuOpen(false);
     try {
-      const res = await tauriClient.exportPdfDialog(model, analysis, sniReport);
+      const res = await tauriClient.exportPdfDialog(model);
       if (!res) return;
-      showToast("Exported calculation report (.pdf)", "success");
+      showToast("PDF saved · " + res.path, "success");
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(err && typeof err === "object" && "message" in err ? String(err.message) : String(err), "error");
     }
   };
 
   // Global keyboard shortcuts (F5, Ctrl+Z/Y, 1..5, Esc)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (activeModal !== "none") return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       if (e.key === "F5") {
@@ -234,6 +225,8 @@ export function StudioWorkspace() {
   });
 
   if (!model) return null;
+  const assigned = new Set(model.members.map(member => member.section_id));
+  const inUse = model.sections.filter(section => assigned.has(section.id));
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[#F4F6F9]">
@@ -255,7 +248,6 @@ export function StudioWorkspace() {
               {model.name}.star5
             </span>
             {isDirty && <span className="h-2 w-2 rounded-full bg-amber-500" title="Unsaved changes" />}
-            {isStale && <StatusBadge label="OUTDATED" tone="warn" />}
           </div>
           <div className="ml-1 flex items-center gap-0.5">
             <Button variant="ghost" size="sm" disabled={pastLen === 0} onClick={undo} title="Undo (Ctrl+Z)">
@@ -268,47 +260,13 @@ export function StudioWorkspace() {
         </div>
 
         {/* 5-Step Guided Workflow Stepper (Matches Figma Hi-Fi 02) */}
-        <div className="hidden xl:flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-100/90 p-1 shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)]">
+        <div className="hidden min-[1250px]:flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-100/90 p-1 shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)]">
           {[
             { id: "grid", step: "1", label: "Grid", active: activeModal === "grid", onClick: () => openModal("grid") },
             { id: "sections", step: "2", label: "Sections", active: activeModal === "section", onClick: () => openModal("section") },
             { id: "loads", step: "3", label: "Loads", active: activeModal === "loads", onClick: () => openModal("loads") },
-            {
-              id: "analyze",
-              step: "4",
-              label: "Analyze",
-              active: navMode === "analysis" && activeModal === "none",
-              onClick: () => {
-                if (!analysis) {
-                  void handleRun();
-                } else {
-                  setNavMode("analysis");
-                  setShowDeformed(true);
-                  setShowDcrHeatmap(false);
-                }
-              },
-            },
-            {
-              id: "sni",
-              step: "5",
-              label: "SNI Check",
-              active: navMode === "sni" && activeModal === "none",
-              onClick: () => {
-                if (!sniReport) {
-                  void runFullAnalysis().then((ok) => {
-                    if (ok) {
-                      setNavMode("sni");
-                      setShowDcrHeatmap(true);
-                      setShowDeformed(false);
-                    }
-                  });
-                } else {
-                  setNavMode("sni");
-                  setShowDcrHeatmap(true);
-                  setShowDeformed(false);
-                }
-              },
-            },
+            { id: "analyze", step: "4", label: "Analyze", active: navMode === "analysis" && activeModal === "none", onClick: () => void showResults("analysis") },
+            { id: "results", step: "5", label: "Show Forces/Stresses", active: navMode === "results" && activeModal === "none", onClick: () => void showResults("results") },
           ].map((item) => (
             <button
               key={item.id}
@@ -349,10 +307,11 @@ export function StudioWorkspace() {
               Export
               <ChevronDown className="h-3 w-3 text-slate-400" />
             </Button>
+            {exportMenuOpen && <button type="button" aria-label="Close export menu" className="fixed inset-0 cursor-default" onClick={() => setExportMenuOpen(false)} />}
             {exportMenuOpen && (
               <div
                 className="glass-panel absolute right-0 top-9 z-40 w-[210px] rounded-xl p-1.5 space-y-0.5 text-[12px]"
-                onMouseLeave={() => setExportMenuOpen(false)}
+
               >
                 <button
                   type="button"
@@ -364,7 +323,7 @@ export function StudioWorkspace() {
                 </button>
                 <button
                   type="button"
-                  disabled={!analysis || !sniReport}
+                  disabled={!analysis}
                   onClick={handleExportXlsx}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
@@ -373,7 +332,7 @@ export function StudioWorkspace() {
                 </button>
                 <button
                   type="button"
-                  disabled={!analysis || !sniReport}
+                  disabled={!analysis}
                   onClick={handleExportPdf}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
@@ -413,7 +372,7 @@ export function StudioWorkspace() {
               onClick={() => {
                 setNavMode("model");
                 setShowDeformed(false);
-                setShowDcrHeatmap(false);
+                setActiveDiagram("none");
               }}
             >
               <Box className="h-4 w-4" />
@@ -421,28 +380,15 @@ export function StudioWorkspace() {
             <RailButton
               active={navMode === "analysis"}
               title="Analysis & Deformed Shape"
-              onClick={() => {
-                setNavMode("analysis");
-                if (analysis) {
-                  setShowDeformed(true);
-                  setShowDcrHeatmap(false);
-                }
-              }}
+              onClick={() => void showResults("analysis")}
             >
               <Activity className="h-4 w-4" />
             </RailButton>
-            <RailButton
-              active={navMode === "sni"}
-              title="SNI 1729:2020 Design Check"
-              onClick={() => {
-                setNavMode("sni");
-                if (sniReport) {
-                  setShowDcrHeatmap(true);
-                  setShowDeformed(false);
-                }
-              }}
-            >
-              <ShieldCheck className="h-4 w-4" />
+            <RailButton active={navMode === "results"} title="Show Forces/Stresses" onClick={() => void showResults("results")}>
+              <ChartSpline className="h-4 w-4" />
+            </RailButton>
+            <RailButton active={activeModal === "combinations"} title="Edit Load Combinations" onClick={() => openModal("combinations")}>
+              <ListPlus className="h-4 w-4" />
             </RailButton>
           </div>
           <div className="flex flex-col items-center gap-2">
@@ -529,7 +475,7 @@ export function StudioWorkspace() {
           )}
 
           {/* Left Floating Glass Panel: Model Explorer */}
-          {leftPanelOpen && (
+          {leftPanelOpen && !splitView && (
             <aside className="glass-panel absolute left-3 top-3 bottom-3 z-20 flex w-[240px] flex-col overflow-hidden rounded-[14px]">
               <div className="border-b border-slate-200/70 px-3 pt-3 pb-2.5 space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -557,6 +503,9 @@ export function StudioWorkspace() {
               </div>
 
               <div className="flex-1 overflow-y-auto panel-scroll p-2.5 space-y-3 text-[12px]">
+                <Button variant="secondary" className="w-full" size="sm" onClick={() => openModal("combinations")}>
+                  <ListPlus size={14} /> Edit Combinations
+                </Button>
                 {explorerTab === "model" ? (
                   <>
                     <ExplorerSection
@@ -586,11 +535,11 @@ export function StudioWorkspace() {
 
                     <ExplorerSection
                       title="Frame Sections"
-                      count={String(model.sections.length)}
+                      count={String(inUse.length)}
                       onEdit={() => openModal("section")}
                     >
-                      {model.sections.map((s) => (
-                        <div key={s.id} className="flex items-center gap-2 py-0.5">
+                      {inUse.map((s) => (
+                        <div key={s.id} title={s.id} className="flex items-center gap-2 py-0.5">
                           <SteelSectionIcon shape={s.shape} size={18} />
                           <span className="truncate font-mono text-[11px] text-slate-700">{s.name}</span>
                         </div>
@@ -600,7 +549,6 @@ export function StudioWorkspace() {
                     <ExplorerSection title="Members" count={String(model.members.length)}>
                       <div className="max-h-[210px] overflow-y-auto panel-scroll space-y-0.5 pr-1">
                         {model.members.map((mem) => {
-                          const dcr = sniReport?.members.find((d) => d.member_id === mem.id)?.governing_dcr;
                           const active = mem.id === selectedMemberId;
                           return (
                             <button
@@ -614,8 +562,8 @@ export function StudioWorkspace() {
                               }`}
                             >
                               <span className="font-mono">{mem.id}</span>
-                              <span className={`font-mono text-[10px] ${active ? "text-blue-100" : dcr && dcr > 1 ? "text-red-600 font-semibold" : "text-slate-500"}`}>
-                                {dcr !== undefined ? `DCR ${dcr.toFixed(2)}` : mem.role.replace("_", " ")}
+                              <span className={`font-mono text-[10px] ${active ? "text-blue-100" : "text-slate-500"}`}>
+                                {mem.role.replace("_", " ")}
                               </span>
                             </button>
                           );
@@ -634,11 +582,12 @@ export function StudioWorkspace() {
                       ))}
                     </ExplorerSection>
 
-                    <ExplorerSection title="Combinations" count={String(model.combinations.length)}>
+                    <ExplorerSection title="Combinations" count={String(model.combinations.length)} onEdit={() => openModal("combinations")}>
                       <div className="space-y-1">
                         {model.combinations.map((c, idx) => (
                           <button
                             key={c.id}
+                            title={c.factors.map(([id, v]) => v + " × " + id).join(" + ")}
                             type="button"
                             onClick={() => setActiveComboIndex(idx)}
                             className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-[11px] font-mono cursor-pointer transition-colors ${
@@ -673,7 +622,7 @@ export function StudioWorkspace() {
             </aside>
           )}
 
-          {/* Right Floating Glass Panel: Contextual Inspector / Analysis / SNI */}
+          {/* Right Floating Glass Panel: Contextual Inspector / Analysis / Forces */}
           {rightPanelOpen && (
             <aside className="glass-panel absolute right-3 top-3 bottom-3 z-20 flex w-[294px] flex-col overflow-hidden rounded-[14px]">
               {/* Top Hero Anchor Card (Dark Slate matching Figma) */}
@@ -705,25 +654,11 @@ export function StudioWorkspace() {
                       ({formatLength(selectedJoint.x, unitSystem)}, {formatLength(selectedJoint.y, unitSystem)}, {formatLength(selectedJoint.z, unitSystem)})
                     </div>
                   </div>
-                ) : sniReport ? (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-300">
-                        SNI 1729:2020 Max DCR
-                      </span>
-                      <StatusBadge
-                        label={sniReport.all_passed ? "ALL PASS" : `${sniReport.fail_count} FAIL`}
-                        tone={sniReport.all_passed ? "safe" : "fail"}
-                      />
-                    </div>
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-mono text-[26px] font-bold tabular-nums leading-none">
-                        {sniReport.max_dcr.toFixed(3)}
-                      </span>
-                      <span className="text-[11px] font-mono text-slate-300">
-                        @{sniReport.critical_member_id}
-                      </span>
-                    </div>
+                ) : activeCombo ? (
+                  <div className="space-y-1">
+                    <div className="text-[10px] uppercase tracking-widest text-blue-200">Active combination</div>
+                    <div className="truncate font-mono text-base font-semibold">{activeCombo.combo_name}</div>
+                    <div className="text-xs text-slate-300">Elastic analysis · {activeCombo.members.length} members</div>
                   </div>
                 ) : (
                   <div className="space-y-1">
@@ -740,6 +675,26 @@ export function StudioWorkspace() {
 
               {/* Inspector Body */}
               <div className="flex-1 overflow-y-auto panel-scroll px-3 pb-3 space-y-3.5 text-[12px]">
+                {analysis && activeCombo && (
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-medium text-slate-500">Active Combination</span>
+                  <select
+                    className="input-inset w-full rounded-lg px-2.5 py-1.5 font-mono text-[12px]"
+                    value={activeComboIndex}
+                    onChange={(e) => setActiveComboIndex(Number(e.target.value))}
+                  >
+                    {analysis.combos.map((c, idx) => (
+                      <option key={c.combo_id} value={idx}>
+                        {c.combo_name}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="block text-[11px] text-slate-600 break-words">
+                    {model.combinations[activeComboIndex]?.factors.map(([id, v]) => v + " × " + id).join(" + ").replaceAll("+ -", "− ")}
+                  </span>
+                </label>
+                )}
+                {analysis && !splitView && <DiagramControls />}
                 {selectedMember && selectedMemberSec && selectedMemberMat ? (
                   <>
                     <div className="space-y-2">
@@ -758,19 +713,14 @@ export function StudioWorkspace() {
                         </select>
                       </label>
                       <label className="block space-y-1">
-                        <span className="text-[11px] font-medium text-slate-500">Unbraced Length Lb (m)</span>
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0.1"
-                          className="input-inset w-full rounded-lg px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
-                          value={selectedMember.lb_m ?? ""}
-                          placeholder="Auto (full length)"
-                          onChange={(e) => {
-                            const val = e.target.value === "" ? null : Math.max(0.1, Number(e.target.value));
-                            updateMemberLb(selectedMember.id, val);
-                          }}
-                        />
+                        <span className="text-[11px] font-medium text-slate-500">Assigned Material</span>
+                        <select className="input-inset w-full rounded-lg px-2.5 py-1.5" value={selectedMember.material_id}
+                          onChange={(e) => useModelStore.getState().commitModelEdit((m) => {
+                            m.members.find((mem) => mem.id === selectedMember.id)!.material_id = e.target.value;
+                            return m;
+                          })}>
+                          {model.materials.map((mat) => <option key={mat.id} value={mat.id}>{mat.name}</option>)}
+                        </select>
                       </label>
                     </div>
 
@@ -780,39 +730,8 @@ export function StudioWorkspace() {
                       <div className="flex justify-between"><span className="text-slate-500">Inertia Ix</span><span>{(selectedMemberSec.props.ix * 1e8).toFixed(0)} cm⁴</span></div>
                     </div>
 
-                    {selectedMemberDesign && (
-                      <div className="space-y-2.5 border-t border-slate-200/80 pt-3">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                            SNI 1729:2020 Check
-                          </span>
-                          <StatusBadge
-                            label={dcrStatusLabel(selectedMemberDesign.status)}
-                            tone={dcrStatusToTone(selectedMemberDesign.status)}
-                          />
-                        </div>
-                        <DcrMeter label="Flexure (Ch. F)" dcr={selectedMemberDesign.dcr_flexure} />
-                        <DcrMeter label="Shear (Ch. G)" dcr={selectedMemberDesign.dcr_shear} />
-                        <DcrMeter label="Axial (Ch. E3)" dcr={selectedMemberDesign.dcr_axial} />
-                        <DcrMeter label="P-M (Ch. H1-1)" dcr={selectedMemberDesign.dcr_interaction} />
-
-                        <div className="space-y-1.5 pt-1">
-                          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                            Step-by-Step Equations
-                          </div>
-                          {selectedMemberDesign.steps.map((st, idx) => (
-                            <div
-                              key={idx}
-                              className="rounded-lg border border-slate-200 bg-white/90 p-2 space-y-0.5 text-[10px]"
-                            >
-                              <div className="font-semibold text-blue-700">{st.clause}</div>
-                              <div className="font-mono text-slate-500 leading-snug">{st.formula}</div>
-                              <div className="font-mono text-slate-800">{st.value}</div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                    {memberResult && <StressSummary result={memberResult} fyPa={selectedMemberMat.fy_pa} />}
+                    <Button variant="secondary" className="w-full" onClick={() => openModal("loads")}>Edit Frame Loads</Button>
                   </>
                 ) : selectedJoint ? (
                   <div className="space-y-2.5">
@@ -848,33 +767,18 @@ export function StudioWorkspace() {
                     {/* Combo selector + Global Equilibrium + Summary */}
                     {analysis && activeCombo ? (
                       <div className="space-y-3">
-                        <label className="block space-y-1">
-                          <span className="text-[11px] font-medium text-slate-500">Active Combination</span>
-                          <select
-                            className="input-inset w-full rounded-lg px-2.5 py-1.5 font-mono text-[12px]"
-                            value={activeComboIndex}
-                            onChange={(e) => setActiveComboIndex(Number(e.target.value))}
-                          >
-                            {analysis.combos.map((c, idx) => (
-                              <option key={c.combo_id} value={idx}>
-                                {c.combo_name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-
                         {/* Equilibrium Verification Card (40% UAS Rubric!) */}
-                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-2.5 space-y-1">
+                        <div className={"rounded-xl border p-2.5 space-y-1 " + (activeCombo.equilibrium.passed ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-300 bg-amber-50 text-amber-900")}>
                           <div className="flex items-center justify-between">
-                            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span className="flex items-center gap-1.5 text-[11px] font-semibold">
+                              {activeCombo.equilibrium.passed ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
                               Global Equilibrium
                             </span>
-                            <span className="font-mono text-[10px] font-bold text-emerald-700">
+                            <span className="font-mono text-[10px] font-bold">
                               Δ {activeCombo.equilibrium.max_force_diff_pct.toFixed(4)}%
                             </span>
                           </div>
-                          <div className="grid grid-cols-2 gap-x-2 font-mono text-[10px] text-emerald-900/80 tabular-nums">
+                          <div className="grid grid-cols-2 gap-x-2 font-mono text-[10px] tabular-nums">
                             <span>ΣFz: {formatForce(activeCombo.equilibrium.applied_force[2], unitSystem)}</span>
                             <span>ΣRz: {formatForce(activeCombo.equilibrium.reaction_force[2], unitSystem)}</span>
                             <span>δmax: {formatDispMm(activeCombo.max_translation_m)}</span>
@@ -904,50 +808,6 @@ export function StudioWorkspace() {
                           </div>
                         )}
 
-                        {sniReport && (
-                          <div className="space-y-2 border-t border-slate-200/80 pt-2.5">
-                            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                              Serviceability
-                            </div>
-                            <DcrMeter
-                              label={`Beam Sag (${sniReport.serviceability.governing_beam_id || "—"})`}
-                              dcr={sniReport.serviceability.beam_dcr}
-                              limitText="L/240"
-                            />
-                            <DcrMeter
-                              label="Story Drift"
-                              dcr={sniReport.serviceability.drift_dcr}
-                              limitText="H/400"
-                            />
-
-                            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 pt-2">
-                              Critical Members
-                            </div>
-                            <div className="space-y-1">
-                              {[...sniReport.members]
-                                .sort((a, b) => b.governing_dcr - a.governing_dcr)
-                                .slice(0, 6)
-                                .map((m) => (
-                                  <button
-                                    key={m.member_id}
-                                    type="button"
-                                    onClick={() => selectMember(m.member_id)}
-                                    className="flex w-full items-center justify-between rounded-lg border border-slate-200/80 bg-white/90 px-2.5 py-1.5 text-[11px] hover:border-blue-300 cursor-pointer"
-                                  >
-                                    <span className="font-mono font-semibold text-slate-800">
-                                      {m.member_id}
-                                      <span className="ml-1.5 text-[10px] font-normal text-slate-400">
-                                        {formatMoment(m.demand_mux_nm, unitSystem, 1)}
-                                      </span>
-                                    </span>
-                                    <StatusBadge
-                                      label={m.governing_dcr.toFixed(2)}
-                                      tone={dcrStatusToTone(m.status)}
-                                    />
-                                  </button>
-                                ))}
-                            </div>
-
                             <div className="grid grid-cols-2 gap-1.5 pt-2">
                               <Button variant="secondary" size="sm" onClick={handleExportPdf}>
                                 <FileText className="h-3.5 w-3.5 text-red-600" />
@@ -958,8 +818,6 @@ export function StudioWorkspace() {
                                 Excel .xlsx
                               </Button>
                             </div>
-                          </div>
-                        )}
                       </div>
                     ) : (
                       <div className="space-y-3">
@@ -1002,52 +860,9 @@ export function StudioWorkspace() {
             </aside>
           )}
 
-          {/* Floating Diagram Selector Pill (shown when analysis is ready and not in split view) */}
-          {analysis && !splitView && !tableDrawerOpen && (
-            <div className="glass-dock absolute bottom-[62px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-xl px-2 py-1">
-              {(
-                [
-                  { id: "none", label: "Off" },
-                  { id: "m3", label: "M3-3" },
-                  { id: "m2", label: "M2-2" },
-                  { id: "v2", label: "V2-2" },
-                  { id: "v3", label: "V3-3" },
-                  { id: "n", label: "Axial N" },
-                  { id: "t", label: "Torsion" },
-                ] as { id: DiagramType; label: string }[]
-              ).map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  onClick={() => setActiveDiagram(d.id)}
-                  className={`rounded-md px-2 py-0.5 text-[10px] font-semibold cursor-pointer transition-colors ${
-                    activeDiagram === d.id
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-600 hover:bg-slate-200/70"
-                  }`}
-                >
-                  {d.label}
-                </button>
-              ))}
-              {activeDiagram !== "none" && (
-                <div className="ml-1 flex items-center gap-1.5 border-l border-slate-300/70 pl-2">
-                  <input
-                    type="range"
-                    min={0.4}
-                    max={2.4}
-                    step={0.1}
-                    value={diagramScale}
-                    onChange={(e) => setDiagramScale(Number(e.target.value))}
-                    className="w-16 accent-blue-600"
-                    title="Diagram scale"
-                  />
-                </div>
-              )}
-            </div>
-          )}
 
           {/* Floating Bottom-Center Glass CAD Dock */}
-          {!tableDrawerOpen && (
+          {!tableDrawerOpen && !splitView && (
             <div className="glass-dock absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-2xl p-1.5">
               <DockToggle
                 active={showExtruded}
@@ -1066,7 +881,7 @@ export function StudioWorkspace() {
               <DockToggle
                 active={showLoads}
                 label="Loads"
-                onClick={() => openModal("loads")}
+                onClick={() => toggleFlag("showLoads")}
               >
                 <Flame className="h-3.5 w-3.5" />
               </DockToggle>
@@ -1082,15 +897,14 @@ export function StudioWorkspace() {
                 active={showDeformed}
                 disabled={!analysis}
                 label="Deformed"
-                onClick={() => toggleFlag("showDeformed")}
+                onClick={() => { setActiveDiagram("none"); setShowDeformed(!showDeformed); setNavMode(showDeformed ? "model" : "analysis"); }}
               >
                 <Activity className="h-3.5 w-3.5" />
               </DockToggle>
               <DockToggle
-                active={showDcrHeatmap}
-                disabled={!sniReport}
-                label="DCR Map"
-                onClick={() => toggleFlag("showDcrHeatmap")}
+                active={activeDiagram !== "none"}
+                label="Forces/Stresses"
+                onClick={() => void showResults("results")}
               >
                 <Eye className="h-3.5 w-3.5" />
               </DockToggle>
@@ -1111,6 +925,7 @@ export function StudioWorkspace() {
       </div>
 
       {/* Engineering Setup Modals (Figma Hi-Fi 04) */}
+      {activeModal === "combinations" && <CombinationsModal />}
       {activeModal === "grid" && <GridModal />}
       {activeModal === "material" && <MaterialModal />}
       {activeModal === "section" && <SectionModal />}
@@ -1223,7 +1038,9 @@ function DockToggle({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+      aria-pressed={active}
+      title={label}
+      className={`flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded-xl px-2.5 max-[1350px]:px-1.5 max-[1350px]:[&>svg]:hidden py-1.5 text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
         active
           ? "bg-slate-900 text-white shadow-[0_3px_8px_rgba(15,23,42,0.28),inset_0_1px_0_rgba(255,255,255,0.16)]"
           : "text-slate-600 hover:bg-slate-200/75 hover:text-slate-900"

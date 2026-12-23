@@ -25,5 +25,14 @@ pub fn deserialize_star5(json: &str) -> Result<StructuralModel, Star5Error> {
     for sec in &mut model.sections {
         sec.props = sec.shape.compute_properties();
     }
+    // Legacy grids stored the same definition twice. Preserve conflicting
+    // definitions for preflight rather than silently choosing one.
+    let mut unique = Vec::with_capacity(model.sections.len());
+    for section in model.sections {
+        if !unique.contains(&section) {
+            unique.push(section);
+        }
+    }
+    model.sections = unique;
     Ok(model)
 }

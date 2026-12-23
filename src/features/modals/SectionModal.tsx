@@ -35,12 +35,13 @@ export function SectionModal() {
 
   useEffect(() => {
     let alive = true;
+    setProps(null);
     tauriClient
       .computeSectionProperties(shape)
       .then((res) => {
         if (alive) setProps(res);
       })
-      .catch(() => {});
+      .catch(() => { if (alive) showToast("Could not compute section properties", "error"); });
     return () => {
       alive = false;
     };
@@ -84,19 +85,27 @@ export function SectionModal() {
       onClose={closeModal}
       footer={
         <>
-          <Button variant="secondary" onClick={() => handleAssign("column")}>
+          <Button disabled={!props} variant="secondary" onClick={() => handleAssign("column")}>
             Assign to Columns
           </Button>
-          <Button variant="secondary" onClick={() => handleAssign("primary_beam")}>
+          <Button disabled={!props} variant="secondary" onClick={() => handleAssign("primary_beam")}>
             Assign to Beams
           </Button>
-          <Button variant="primary" onClick={handleSave}>
+          <Button disabled={!props} variant="primary" onClick={handleSave}>
             Save Section
           </Button>
         </>
       }
     >
       <div className="space-y-4">
+        <label className="flex items-center gap-3 text-[11px] font-medium text-slate-600">
+          Project sections
+          <select className="input-inset flex-1 min-w-0 rounded-lg p-1.5" value={model.sections.some(s => s.id === secId) ? secId : ""}
+            onChange={e => {const sec = model.sections.find(s => s.id === e.target.value); if (sec) pickPreset(sec);}}>
+            <option disabled value="">New section</option>
+            {model.sections.map(s => <option key={s.id} value={s.id}>{s.name} · {s.id} · {model.members.filter(m => m.section_id === s.id).length} members</option>)}
+          </select>
+        </label>
         {/* Visual Shape Picker */}
         <div className="grid grid-cols-5 gap-2">
           {SHAPE_TABS.map((tab) => {
@@ -107,8 +116,11 @@ export function SectionModal() {
                 type="button"
                 onClick={() => {
                   setShape(tab.sample);
-                  setSecId(`SEC-${tab.kind.toUpperCase()}-${Math.floor(Math.random() * 900 + 100)}`);
-                  setSecName(`Custom ${tab.label}`);
+                  let i = 1;
+                  const prefix = "SEC-" + tab.kind.toUpperCase() + "-";
+                  while (model.sections.some(s => s.id === prefix + i || s.name === "Custom " + tab.label + " " + i)) i++;
+                  setSecId(prefix + i);
+                  setSecName("Custom " + tab.label + " " + i);
                 }}
                 className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 text-[11px] font-semibold transition-all cursor-pointer ${
                   active

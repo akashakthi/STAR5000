@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { X } from "lucide-react";
-import { StatusBadge, dcrStatusLabel, dcrStatusToTone } from "../../components/UiPrimitives";
+import { stressRange } from "./DiagramControls";
 import { useModelStore } from "../../stores/useModelStore";
 import { useResultsStore } from "../../stores/useResultsStore";
 import { useUiStore } from "../../stores/useUiStore";
@@ -12,13 +12,11 @@ export function ResultsTableDrawer() {
   const selectedMemberId = useModelStore((s) => s.selectedMemberId);
   const selectMember = useModelStore((s) => s.selectMember);
   const analysis = useResultsStore((s) => s.analysis);
-  const sniReport = useResultsStore((s) => s.sniReport);
   const unitSystem = useUiStore((s) => s.unitSystem);
   const setTableDrawerOpen = useUiStore((s) => s.setTableDrawerOpen);
   const activeComboIndex = useViewportStore((s) => s.activeComboIndex);
 
-  const [tab, setTab] = useState<"forces" | "sni" | "reactions">("forces");
-  const [filter, setFilter] = useState<"all" | "fail" | "column" | "beam">("all");
+  const [tab, setTab] = useState<"forces" | "stress" | "reactions">("forces");
   const [useEnvelope, setUseEnvelope] = useState(false);
 
   const combo = analysis?.combos[activeComboIndex] ?? null;
@@ -30,7 +28,7 @@ export function ResultsTableDrawer() {
         <div className="flex items-center gap-1.5">
           {[
             { id: "forces" as const, label: "Frame Forces" },
-            { id: "sni" as const, label: "SNI 1729:2020 Check" },
+            { id: "stress" as const, label: "Normal Stresses" },
             { id: "reactions" as const, label: "Reactions & Equilibrium" },
           ].map((t) => (
             <button
@@ -61,22 +59,7 @@ export function ResultsTableDrawer() {
             </button>
           )}
 
-          {tab === "sni" && (
-            <div className="ml-2 flex items-center gap-1">
-              {(["all", "fail", "column", "beam"] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setFilter(f)}
-                  className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase cursor-pointer ${
-                    filter === f ? "bg-blue-600 text-white" : "text-slate-500 hover:bg-slate-200"
-                  }`}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
-          )}
+          {tab === "stress" && <span className="ml-3 text-xs text-slate-600">{combo?.combo_name} · MPa · + tension / − compression</span>}
         </div>
 
         <button
@@ -93,7 +76,7 @@ export function ResultsTableDrawer() {
       <div className="flex-1 overflow-auto panel-scroll bg-white/95">
         {!analysis ? (
           <div className="flex h-full items-center justify-center text-[12px] text-slate-400">
-            Run Analysis (F5) to populate frame forces, SNI checks, and reactions.
+            Run Analysis (F5) to populate frame forces, stresses, and reactions.
           </div>
         ) : tab === "forces" ? (
           <table className="w-full text-left font-mono text-[11px] tabular-nums">
@@ -133,49 +116,21 @@ export function ResultsTableDrawer() {
               })}
             </tbody>
           </table>
-        ) : tab === "sni" && sniReport ? (
-          <table className="w-full text-left font-mono text-[11px] tabular-nums">
-            <thead className="sticky top-0 bg-slate-100 text-[10px] uppercase text-slate-500">
-              <tr>
-                <th className="px-3 py-1.5">Member</th>
-                <th className="px-3 py-1.5">Section</th>
-                <th className="px-3 py-1.5">Governing Combo</th>
-                <th className="px-3 py-1.5 text-right">Flexure</th>
-                <th className="px-3 py-1.5 text-right">Shear</th>
-                <th className="px-3 py-1.5 text-right">Axial</th>
-                <th className="px-3 py-1.5 text-right">H1-1 P-M</th>
-                <th className="px-3 py-1.5 text-right">Max DCR</th>
-                <th className="px-3 py-1.5 text-center">Status</th>
-              </tr>
+        ) : tab === "stress" && combo ? (
+          <table className="w-full text-right font-mono text-[11px] tabular-nums">
+            <thead className="sticky top-0 bg-slate-100 text-slate-600">
+              <tr>{["Member", "Axial min", "Axial max", "S11 min", "x min (m)", "S11 max", "x max (m)"].map((h) =>
+                <th key={h} className="px-3 py-1.5">{h}</th>)}</tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {sniReport.members
-                .filter((m) => {
-                  if (filter === "fail") return m.governing_dcr > 1.0;
-                  if (filter === "column") return m.role === "column";
-                  if (filter === "beam") return m.role !== "column";
-                  return true;
-                })
-                .map((m) => (
-                  <tr
-                    key={m.member_id}
-                    onClick={() => selectMember(m.member_id)}
-                    className={`cursor-pointer ${m.member_id === selectedMemberId ? "bg-blue-50" : "hover:bg-slate-50"}`}
-                  >
-                    <td className="px-3 py-1 font-semibold">{m.member_id}</td>
-                    <td className="px-3 py-1 text-slate-600">{m.section_name}</td>
-                    <td className="px-3 py-1 text-slate-500">{m.governing_combo}</td>
-                    <td className="px-3 py-1 text-right">{m.dcr_flexure.toFixed(3)}</td>
-                    <td className="px-3 py-1 text-right">{m.dcr_shear.toFixed(3)}</td>
-                    <td className="px-3 py-1 text-right">{m.dcr_axial.toFixed(3)}</td>
-                    <td className="px-3 py-1 text-right">{m.dcr_interaction.toFixed(3)}</td>
-                    <td className="px-3 py-1 text-right font-bold">{m.governing_dcr.toFixed(3)}</td>
-                    <td className="px-3 py-1 text-center">
-                      <StatusBadge label={dcrStatusLabel(m.status)} tone={dcrStatusToTone(m.status)} />
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
+            <tbody>{combo.members.map((m) => {
+              const { min, max, axialMin, axialMax } = stressRange(m);
+              return <tr key={m.member_id} onClick={() => selectMember(m.member_id)}
+                className={m.member_id === selectedMemberId ? "bg-blue-50" : "hover:bg-slate-50 cursor-pointer"}>
+                <td className="px-3 py-1 font-semibold">{m.member_id}</td>
+                {[axialMin, axialMax, min?.s11_min_mpa, min?.x_m, max?.s11_max_mpa, max?.x_m].map((v, i) =>
+                  <td key={i} className="px-3 py-1">{v?.toFixed(3) ?? "N/A"}</td>)}
+              </tr>;
+            })}</tbody>
           </table>
         ) : combo ? (
           <table className="w-full text-left font-mono text-[11px] tabular-nums">
@@ -204,7 +159,7 @@ export function ResultsTableDrawer() {
                     <td className="px-3 py-1 text-right">{formatMoment(j.reaction[5], unitSystem)}</td>
                   </tr>
                 ))}
-              <tr className="bg-emerald-50 font-semibold text-emerald-900">
+              <tr className={combo.equilibrium.passed ? "bg-emerald-50 font-semibold text-emerald-900" : "bg-amber-50 font-semibold text-amber-900"}>
                 <td className="px-3 py-1.5">
                   Σ Applied / Check (Δ {combo.equilibrium.max_force_diff_pct.toFixed(4)}%)
                 </td>

@@ -1,5 +1,4 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import type { DcrStatus } from "../types/structural";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "secondary" | "danger" | "ghost";
@@ -66,20 +65,6 @@ export function StatusBadge({
   );
 }
 
-export function dcrStatusToTone(status: DcrStatus): "safe" | "low" | "warn" | "fail" {
-  if (status === "FAIL") return "fail";
-  if (status === "NEAR_LIMIT") return "warn";
-  if (status === "SAFE") return "safe";
-  return "low";
-}
-
-export function dcrStatusLabel(status: DcrStatus): string {
-  if (status === "FAIL") return "FAIL";
-  if (status === "NEAR_LIMIT") return "NEAR LIMIT";
-  if (status === "SAFE") return "SAFE";
-  return "LOW UTIL";
-}
-
 export function ToggleSwitch({
   checked,
   onChange,
@@ -92,6 +77,8 @@ export function ToggleSwitch({
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={checked}
       onClick={onChange}
       className="flex w-full items-center justify-between py-1 text-left text-[12px] text-slate-700 hover:text-slate-900 cursor-pointer"
     >
@@ -110,42 +97,5 @@ export function ToggleSwitch({
         />
       </span>
     </button>
-  );
-}
-
-export function DcrMeter({ label, dcr, limitText }: { label: string; dcr: number; limitText?: string }) {
-  const pct = Math.min(100, Math.max(2, dcr * 100));
-  const bar =
-    dcr > 1.0
-      ? "from-red-500 to-red-600"
-      : dcr >= 0.85
-        ? "from-amber-400 to-amber-500"
-        : dcr >= 0.50
-          ? "from-emerald-400 to-emerald-600"
-          : "from-sky-400 to-sky-600";
-  const textCol =
-    dcr > 1.0
-      ? "text-red-600"
-      : dcr >= 0.85
-        ? "text-amber-700"
-        : dcr >= 0.50
-          ? "text-emerald-700"
-          : "text-sky-700";
-
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-[11px]">
-        <span className="font-medium text-slate-600">{label}</span>
-        <span className={`font-mono font-semibold tabular-nums ${textCol}`}>
-          {dcr.toFixed(3)} {limitText ? <span className="text-slate-400 font-normal">{limitText}</span> : null}
-        </span>
-      </div>
-      <div className="h-[7px] w-full overflow-hidden rounded-full bg-slate-200/80 shadow-[inset_0_1px_2px_rgba(15,23,42,0.12)]">
-        <div
-          className={`h-full rounded-full bg-gradient-to-r ${bar} transition-all duration-300`}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-    </div>
   );
 }

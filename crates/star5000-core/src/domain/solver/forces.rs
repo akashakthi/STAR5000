@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::stiffness::{LocalAxes, LocalLoadSegment};
-use crate::domain::model::SectionProperties;
+use crate::domain::model::{SectionShape, SteelSection};
 
 /// Internal forces (`N`, `N*m`) and deflected global position at a station along a member.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -20,6 +20,10 @@ pub struct ForceStation {
     pub moment_m2: f64,
     /// Major bending moment `M3` about local axis 3.
     pub moment_m3: f64,
+    /// Elastic local normal stress, tension positive. Values in MPa.
+    pub axial_mpa: f64,
+    pub s11_min_mpa: Option<f64>,
+    pub s11_max_mpa: Option<f64>,
     /// Global translational displacement `(ux, uy, uz)` at this station (`m`).
     pub disp_global: [f64; 3],
 }
@@ -40,6 +44,49 @@ pub struct MemberResult {
     pub max_disp_m: f64,
 }
 
+/// Extreme fibers at ONE station. Never combine independent member maxima.
+/// Non-symmetric sections require a separate fiber model. Keep N/A available.
+fn normal_stress(section: &SteelSection, n: f64, m2: f64, m3: f64) -> (f64, Option<f64>, Option<f64>) {
+    let p = &section.props;
+    let axial = n / p.area / 1e6;
+    if p.sx <= 0.0 || p.sy <= 0.0 {
+        return (axial, None, None);
+    }
+    let bending = match section.shape {
+        SectionShape::WideFlange { .. } | SectionShape::HollowRect { .. } => {
+            m3.abs() / p.sx + m2.abs() / p.sy
+        }
+        SectionShape::Pipe { .. } => m3.hypot(m2) / p.sx,
+        SectionShape::Channel { .. } | SectionShape::Angle { .. } => return (axial, None, None),
+    } / 1e6;
+    (axial, Some(axial - bending), Some(axial + bending))
+}
+
+#[cfg(test)]
+mod stress_tests {
+    use super::*;
+
+    #[test]
+    fn signed_axial_and_biaxial_extremes_in_mpa() {
+        let section = SteelSection::wf_300x150();
+        let p = &section.props;
+        let (axial, lo, hi) = normal_stress(&section, -10e6 * p.area, -5e6 * p.sy, 20e6 * p.sx);
+        assert!((axial + 10.0).abs() < 1e-9);
+        assert!((lo.unwrap() + 35.0).abs() < 1e-9);
+        assert!((hi.unwrap() - 15.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn pipe_uses_resultant_and_angle_does_not_claim_combined_stress() {
+        let pipe = SteelSection::new("p", "pipe", SectionShape::Pipe { d: 0.2, t: 0.01 });
+        let s = pipe.props.sx;
+        let (_, lo, hi) = normal_stress(&pipe, 0.0, 3e6 * s, 4e6 * s);
+        assert!((lo.unwrap() + 5.0).abs() < 1e-9 && (hi.unwrap() - 5.0).abs() < 1e-9);
+        let angle = SteelSection::new("a", "angle", SectionShape::Angle { d: 0.1, b: 0.1, t: 0.01 });
+        assert_eq!(normal_stress(&angle, 0.0, 5.0, 4.0), (0.0, None, None));
+    }
+}
+
 /// Evaluates exact internal forces and Hermite-interpolated displacements along a member.
 ///
 /// Internal force sign convention follows standard mechanics on the left cut `[0, x]`:
@@ -53,12 +100,13 @@ pub fn evaluate_member_result(
     member_id: &str,
     axes: &LocalAxes,
     e_pa: f64,
-    props: &SectionProperties,
+    section: &SteelSection,
     d_local: &[f64; 12],
     f_local: &[f64; 12],
     segments: &[LocalLoadSegment],
     n_stations: usize,
 ) -> MemberResult {
+    let props = &section.props;
     let n = n_stations.max(2);
     let l = axes.length;
     let mut stations = Vec::with_capacity(n);
@@ -115,7 +163,12 @@ pub fn evaluate_member_result(
         max_abs_m3 = max_abs_m3.max(moment_m3.abs());
         max_disp_m = max_disp_m.max(disp_mag);
 
+        let (axial_mpa, s11_min_mpa, s11_max_mpa) =
+            normal_stress(section, axial_n, moment_m2, moment_m3);
         stations.push(ForceStation {
+            axial_mpa,
+            s11_min_mpa,
+            s11_max_mpa,
             x_m: x,
             rel_x,
             axial_n,
